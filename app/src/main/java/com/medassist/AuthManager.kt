@@ -17,7 +17,12 @@ data class AccountInfo(
 )
 
 object AuthManager {
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth?
+        get() = try {
+            FirebaseAuth.getInstance()
+        } catch (e: Exception) {
+            null
+        }
     private val gson = Gson()
 
     private fun getPrefs(context: Context): SharedPreferences {
@@ -38,7 +43,7 @@ object AuthManager {
         }
     }
 
-    fun getCurrentUser(): FirebaseUser? = auth.currentUser
+    fun getCurrentUser(): FirebaseUser? = auth?.currentUser
 
     fun getSavedAccounts(context: Context): List<AccountInfo> {
         val prefs = getPrefs(context)
@@ -65,7 +70,7 @@ object AuthManager {
 
     fun getActiveUid(context: Context): String? {
         val prefs = getPrefs(context)
-        return prefs.getString("active_uid", auth.currentUser?.uid)
+        return prefs.getString("active_uid", auth?.currentUser?.uid)
     }
 
     fun setActiveUid(context: Context, uid: String) {
@@ -79,8 +84,8 @@ object AuthManager {
         accounts.removeAll { it.uid == uid }
         prefs.edit().putString("saved_accounts_list", gson.toJson(accounts)).apply()
 
-        if (auth.currentUser?.uid == uid) {
-            auth.signOut()
+        if (auth?.currentUser?.uid == uid) {
+            auth?.signOut()
             if (accounts.isNotEmpty()) {
                 prefs.edit().putString("active_uid", accounts.first().uid).apply()
             } else {
@@ -90,6 +95,6 @@ object AuthManager {
     }
 
     fun signOut() {
-        auth.signOut()
+        auth?.signOut()
     }
 }

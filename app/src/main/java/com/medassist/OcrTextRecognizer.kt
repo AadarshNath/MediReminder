@@ -22,11 +22,126 @@ data class ScannedMedicineCandidate(
     val name: String,
     val instructions: String,
     val form: MedForm,
+    val strength: String = "500 mg",
+    val mealInstruction: String = "After food",
+    val frequency: Frequency = Frequency(type = FrequencyType.Everyday),
+    val suggestedTime24: String = "08:00",
     val quantity: Int = 1,
     val isDatabaseVerified: Boolean = false,
     val genericSalt: String = "",
     val apiSource: String = "Local DB",
 )
+
+data class ParsedSchedule(
+    val frequency: Frequency = Frequency(type = FrequencyType.Everyday),
+    val time24: String = "08:00",
+    val quantity: Int = 1,
+    val instructionLabel: String = "Take as directed",
+)
+
+object PrescriptionNlpProcessor {
+
+    fun extractStrength(text: String): String {
+        val match = Regex("(?i)\\b(\\d+(\\.\\d+)?\\s*(mg|g|mcg|ml|iu|k iu|mEq|%))\\b").find(text)
+        return match?.value?.replace(Regex("\\s+"), " ")?.lowercase()?.replace("mg", " mg")?.replace("ml", " ml")?.trim() ?: "500 mg"
+    }
+
+    fun extractMealInstruction(text: String): String {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("before food") || lower.contains("before meal") || lower.contains("before meals") ||
+            lower.contains("before breakfast") || lower.contains("empty stomach") || lower.contains("a.c.") ||
+            lower.contains(Regex("\\bac\\b")) -> "Before food"
+
+            lower.contains("after food") || lower.contains("after meal") || lower.contains("after meals") ||
+            lower.contains("after breakfast") || lower.contains("after lunch") || lower.contains("after dinner") ||
+            lower.contains("p.c.") || lower.contains(Regex("\\bpc\\b")) -> "After food"
+
+            lower.contains("with food") || lower.contains("with meal") || lower.contains("with meals") -> "With food"
+
+            else -> "After food"
+        }
+    }
+
+    fun extractSchedule(text: String): ParsedSchedule {
+        val lower = text.lowercase()
+
+        return when {
+            // 1-0-1 / BD / Twice Daily
+            lower.contains("1-0-1") || lower.contains("bd") || lower.contains("bid") ||
+            lower.contains("twice a day") || lower.contains("twice daily") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-0-1 (Morning & Evening)"
+                )
+            }
+
+            // 0-0-1 / HS / Bedtime / Night
+            lower.contains("0-0-1") || lower.contains("hs") || lower.contains("bedtime") ||
+            lower.contains("at night") || lower.contains("once at night") || lower.contains("night") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "21:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 0-0-1 (Bedtime)"
+                )
+            }
+
+            // 1-1-1 / TDS / Thrice Daily
+            lower.contains("1-1-1") || lower.contains("tds") || lower.contains("tid") ||
+            lower.contains("thrice a day") || lower.contains("thrice daily") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-1-1 (Morning, Afternoon & Evening)"
+                )
+            }
+
+            // 1-0-0 / OD / Morning / Once daily
+            lower.contains("1-0-0") || lower.contains("od") || lower.contains("once a day") ||
+            lower.contains("once daily") || lower.contains("morning") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-0-0 (Morning)"
+                )
+            }
+
+            // 0-1-0 / Afternoon
+            lower.contains("0-1-0") || lower.contains("afternoon") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "14:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 0-1-0 (Afternoon)"
+                )
+            }
+
+            // Every other day / Alt
+            lower.contains("every other day") || lower.contains("alternate day") || lower.contains("qod") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.EveryOther),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Every other day"
+                )
+            }
+
+            else -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = if (text.isNotBlank()) text else "Take as directed"
+                )
+            }
+        }
+    }
+}
 
 data class ParsedMedicineInfo(
     val name: String = "",
@@ -365,12 +480,20 @@ object OcrTextRecognizer {
 
                 if (finalName.length >= 2 && !isNameIgnored) {
                     if (candidates.none { it.name.equals(finalName, ignoreCase = true) }) {
+                        val parsedStrength = PrescriptionNlpProcessor.extractStrength(line)
+                        val parsedMealInst = PrescriptionNlpProcessor.extractMealInstruction(line)
+                        val parsedSchedule = PrescriptionNlpProcessor.extractSchedule(matchedInstruction.ifEmpty { line })
+
                         candidates.add(
                             ScannedMedicineCandidate(
                                 name = finalName,
-                                instructions = matchedInstruction.ifEmpty { "Take as directed" },
+                                instructions = parsedSchedule.instructionLabel,
                                 form = finalForm,
-                                quantity = 1,
+                                strength = parsedStrength,
+                                mealInstruction = parsedMealInst,
+                                frequency = parsedSchedule.frequency,
+                                suggestedTime24 = parsedSchedule.time24,
+                                quantity = parsedSchedule.quantity,
                                 isDatabaseVerified = isVerified,
                                 genericSalt = genericSalt,
                                 apiSource = apiSource

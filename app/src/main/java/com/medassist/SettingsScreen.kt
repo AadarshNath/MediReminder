@@ -169,7 +169,7 @@ fun SettingsScreen(
 
         // Category 0: Account & Session
         item {
-            val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            val currentUser = AuthManager.getCurrentUser()
             CategoryCard(title = "Account & Session") {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(

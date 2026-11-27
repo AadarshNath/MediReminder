@@ -179,9 +179,15 @@ fun MedicineFormScreen(
         form = form.copy(
             name = candidate.name.ifEmpty { form.name },
             form = candidate.form,
+            strength = candidate.strength.ifBlank { form.strength },
+            mealInstruction = candidate.mealInstruction,
+            frequency = candidate.frequency,
+            time24 = candidate.suggestedTime24,
             reason = candidate.instructions.ifEmpty { form.reason },
             quantity = candidate.quantity,
         )
+        strengthStr = candidate.strength
+        mealInstructionChoice = candidate.mealInstruction
         quantityStr = candidate.quantity.toString()
         nameError = false
         showCandidateSelectionDialog = false
@@ -199,6 +205,10 @@ fun MedicineFormScreen(
                     id = nextId + index,
                     name = candidate.name,
                     form = candidate.form,
+                    strength = candidate.strength,
+                    mealInstruction = candidate.mealInstruction,
+                    frequency = candidate.frequency,
+                    time24 = candidate.suggestedTime24,
                     reason = candidate.instructions,
                     quantity = candidate.quantity,
                     stock = 30,
@@ -891,7 +901,7 @@ fun MedicineFormScreen(
                                             }
                                         }
                                         Text(
-                                            if (candidate.genericSalt.isNotEmpty()) "${candidate.genericSalt} • ${candidate.instructions}" else "${candidate.form.label} • ${candidate.instructions}",
+                                            "${candidate.form.label} · ${candidate.strength} · ${candidate.mealInstruction} · ${candidate.instructions}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

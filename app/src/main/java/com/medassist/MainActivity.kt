@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -72,7 +73,10 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -180,16 +184,24 @@ class MainActivity : ComponentActivity() {
                     MedAssistSplashScreen()
                 } else if (currentUser == null) {
                     LoginScreen(
-                        onLoginSuccess = {
+                        onLoginSuccess = { chosenRole ->
                             currentUser = AuthManager.getCurrentUser()
-                            needsProfileSetup = currentUser != null && !dataManager.isProfileSetup(currentUser!!.uid)
+                            if (currentUser != null) {
+                                val uid = currentUser!!.uid
+                                val existingProfile = dataManager.loadUserProfile(uid)
+                                dataManager.saveUserProfile(existingProfile.copy(role = chosenRole), uid)
+                                needsProfileSetup = !dataManager.isProfileSetup(uid)
+                            }
                         }
                     )
                 } else if (needsProfileSetup) {
+                    val uid = currentUser?.uid ?: ""
+                    val currentProfile = dataManager.loadUserProfile(uid)
                     ProfileSetupScreen(
+                        initialRole = currentProfile.role,
                         onProfileCompleted = { profile ->
-                            dataManager.saveUserProfile(profile)
-                            currentUser?.let { dataManager.markProfileSetup(it.uid) }
+                            dataManager.saveUserProfile(profile, uid)
+                            if (uid.isNotBlank()) dataManager.markProfileSetup(uid)
                             needsProfileSetup = false
                         }
                     )
@@ -292,77 +304,103 @@ fun MedAssistApp(
     }
 
     CompositionLocalProvider(*compositionProviders) {
-        var userProfile by remember { mutableStateOf(dataManager.loadUserProfile()) }
+        val currentUid = AuthManager.getCurrentUser()?.uid ?: "default_user"
+        var userProfile by remember(currentUid) { mutableStateOf(dataManager.loadUserProfile(currentUid)) }
+        val isCaregiver = userProfile.role == UserRole.CAREGIVER
+
+        var caregiverPatients by remember(currentUid) {
+            mutableStateOf(dataManager.getCaregiverLinkedPatients(currentUid))
+        }
+        var selectedPatientIndex by remember(currentUid) { mutableStateOf(0) }
+        var showPatientSelectionDialog by remember { mutableStateOf(false) }
+
+        val activeTargetUid = if (isCaregiver && caregiverPatients.isNotEmpty()) {
+            caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].patientUid
+        } else {
+            currentUid
+        }
+
+        val activePatientProfile = remember(activeTargetUid) { dataManager.loadUserProfile(activeTargetUid) }
+
         var selectedCalendar by remember { mutableStateOf(Calendar.getInstance()) }
         var tab by remember { mutableStateOf("Today") }
 
-    BackHandler(enabled = tab != "Today") {
-        tab = "Today"
-    }
-
-    var nextId by remember { mutableStateOf(dataManager.loadNextId()) }
-    val savedMedicines = remember { dataManager.loadMedicines() }
-    val medicines = remember { mutableStateListOf(*savedMedicines.toTypedArray()) }
-    var editing by remember { mutableStateOf<Medicine?>(null) }
-    var autoOpenScan by remember { mutableStateOf(false) }
-    var reminder by remember { mutableStateOf<Medicine?>(null) }
-    var showCalendar by remember { mutableStateOf(false) }
-
-    val scheduledMedicines = medicines.filter { isMedicineScheduledOnDate(it, selectedCalendar) }
-    val completed = scheduledMedicines.count { it.isTakenOn(selectedCalendar) }
-
-    fun persistMedicines() {
-        dataManager.saveMedicines(medicines)
-    }
-
-    fun toggle(id: Int, cal: Calendar) {
-        val i = medicines.indexOfFirst { it.id == id }
-        if (i >= 0) {
-            val med = medicines[i]
-            val dateIso = getIsoDateForCalendar(cal)
-            val newTakenDates = med.takenDates.toMutableSet()
-            var newStock = med.stock
-            if (newTakenDates.contains(dateIso)) {
-                newTakenDates.remove(dateIso)
-                newStock += med.quantity // Revert stock deduction when unticking
-            } else {
-                newTakenDates.add(dateIso)
-                newStock = maxOf(0, med.stock - med.quantity) // Deduct stock when ticking
-            }
-            medicines[i] = med.copy(takenDates = newTakenDates, stock = newStock)
-            persistMedicines()
-            AlarmScheduler.scheduleNextAlarm(context, medicines[i])
+        BackHandler(enabled = tab != "Today") {
+            tab = "Today"
         }
-    }
 
-    fun save(med: Medicine) {
-        val i = medicines.indexOfFirst { it.id == med.id }
-        if (i >= 0) medicines[i] = med else medicines.add(med)
-        persistMedicines()
-        dataManager.saveNextId(nextId)
-        AlarmScheduler.scheduleNextAlarm(context, med)
-    }
+        var nextId by remember(activeTargetUid) { mutableStateOf(dataManager.loadNextId(activeTargetUid)) }
+        val savedMedicines = remember(activeTargetUid) { dataManager.loadMedicines(activeTargetUid) }
+        val medicines = remember(activeTargetUid) { mutableStateListOf(*savedMedicines.toTypedArray()) }
+        var editing by remember { mutableStateOf<Medicine?>(null) }
+        var autoOpenScan by remember { mutableStateOf(false) }
+        var reminder by remember { mutableStateOf<Medicine?>(null) }
+        var showCalendar by remember { mutableStateOf(false) }
 
-    fun saveMultiple(list: List<Medicine>) {
-        list.forEach { med ->
+        LaunchedEffect(activeTargetUid, isCaregiver) {
+            if (isCaregiver && activeTargetUid.isNotBlank()) {
+                FirestoreSyncManager.listenToPatientMedicines(activeTargetUid) { remoteMeds ->
+                    medicines.clear()
+                    medicines.addAll(remoteMeds)
+                }
+            }
+        }
+
+        val scheduledMedicines = medicines.filter { isMedicineScheduledOnDate(it, selectedCalendar) }
+        val completed = scheduledMedicines.count { it.isTakenOn(selectedCalendar) }
+
+        fun persistMedicines() {
+            dataManager.saveMedicines(medicines, activeTargetUid)
+        }
+
+        fun toggle(id: Int, cal: Calendar) {
+            val i = medicines.indexOfFirst { it.id == id }
+            if (i >= 0) {
+                val med = medicines[i]
+                val dateIso = getIsoDateForCalendar(cal)
+                val newTakenDates = med.takenDates.toMutableSet()
+                var newStock = med.stock
+                if (newTakenDates.contains(dateIso)) {
+                    newTakenDates.remove(dateIso)
+                    newStock += med.quantity // Revert stock deduction when unticking
+                } else {
+                    newTakenDates.add(dateIso)
+                    newStock = maxOf(0, med.stock - med.quantity) // Deduct stock when ticking
+                }
+                medicines[i] = med.copy(takenDates = newTakenDates, stock = newStock)
+                persistMedicines()
+                AlarmScheduler.scheduleNextAlarm(context, medicines[i])
+            }
+        }
+
+        fun save(med: Medicine) {
             val i = medicines.indexOfFirst { it.id == med.id }
             if (i >= 0) medicines[i] = med else medicines.add(med)
+            persistMedicines()
+            dataManager.saveNextId(nextId, currentUid)
             AlarmScheduler.scheduleNextAlarm(context, med)
         }
-        persistMedicines()
-        dataManager.saveNextId(nextId)
-    }
 
-    fun delete(id: Int) {
-        medicines.removeAll { it.id == id }
-        persistMedicines()
-        AlarmScheduler.cancelAlarm(context, id)
-    }
+        fun saveMultiple(list: List<Medicine>) {
+            list.forEach { med ->
+                val i = medicines.indexOfFirst { it.id == med.id }
+                if (i >= 0) medicines[i] = med else medicines.add(med)
+                AlarmScheduler.scheduleNextAlarm(context, med)
+            }
+            persistMedicines()
+            dataManager.saveNextId(nextId, currentUid)
+        }
 
-    fun updateProfile(newProfile: UserProfile) {
-        userProfile = newProfile
-        dataManager.saveUserProfile(newProfile)
-    }
+        fun delete(id: Int) {
+            medicines.removeAll { it.id == id }
+            persistMedicines()
+            AlarmScheduler.cancelAlarm(context, id)
+        }
+
+        fun updateProfile(newProfile: UserProfile) {
+            userProfile = newProfile
+            dataManager.saveUserProfile(newProfile, currentUid)
+        }
 
     if (editing != null) {
         val draft = editing!!
@@ -402,7 +440,7 @@ fun MedAssistApp(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { BottomNav(tab) { tab = it } },
+            bottomBar = { BottomNav(tab, userProfile.role) { tab = it } },
             floatingActionButton = {
                 if (tab == "Home" || tab == "Today" || tab == "Medicines" || tab == "Medicine") {
                     FloatingActionButton(
@@ -426,7 +464,11 @@ fun MedAssistApp(
                 if (tab == "Med Info" || tab == "AI Chat") {
                     MedicineChatScreen(activeMedicines = medicines)
                 } else if (tab == "History") {
-                    HistoryScreen(medicines = medicines)
+                    HistoryScreen(
+                        medicines = medicines,
+                        patientProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
+                        isCaregiver = isCaregiver
+                    )
                 } else if (tab == "Settings") {
                     SettingsScreen(
                         dataManager = dataManager,
@@ -442,17 +484,16 @@ fun MedAssistApp(
                     ) {
                         Spacer(Modifier.height(12.dp))
                         TopBar(
-                            userProfile = userProfile,
-                            onBell = {
-                                reminder = scheduledMedicines.firstOrNull { !it.isTakenOn(selectedCalendar) } ?: scheduledMedicines.firstOrNull()
-                            },
-                            onAmbulanceClick = {
-                                val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
-                                val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    // In case dialer not found
+                            userProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
+                            isCaregiver = isCaregiver,
+                            activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                            onPatientSelectorClick = {
+                                if (isCaregiver) {
+                                    showPatientSelectionDialog = true
+                                } else {
+                                    val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
+                                    val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
+                                    try { context.startActivity(intent) } catch (_: Exception) {}
                                 }
                             },
                             onAvatarClick = { tab = "Profile" },
@@ -499,16 +540,15 @@ fun MedAssistApp(
                         Spacer(Modifier.height(12.dp))
                         TopBar(
                             userProfile = userProfile,
-                            onBell = {
-                                reminder = scheduledMedicines.firstOrNull { !it.isTakenOn(selectedCalendar) } ?: scheduledMedicines.firstOrNull()
-                            },
-                            onAmbulanceClick = {
-                                val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
-                                val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    // In case dialer not found
+                            isCaregiver = isCaregiver,
+                            activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                            onPatientSelectorClick = {
+                                if (isCaregiver) {
+                                    showPatientSelectionDialog = true
+                                } else {
+                                    val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
+                                    val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
+                                    try { context.startActivity(intent) } catch (_: Exception) {}
                                 }
                             },
                             onAvatarClick = { tab = "Profile" },
@@ -568,6 +608,24 @@ fun MedAssistApp(
                     onDismiss = { showCalendar = false },
                 )
             }
+
+            if (showPatientSelectionDialog && isCaregiver) {
+                CaregiverPatientSelectorDialog(
+                    patients = caregiverPatients,
+                    selectedIndex = selectedPatientIndex,
+                    onSelectPatient = { idx ->
+                        selectedPatientIndex = idx
+                    },
+                    onLinkNewCode = { code ->
+                        val newP = dataManager.addLinkedPatientByCode(code, currentUid)
+                        caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
+                        val newIdx = caregiverPatients.indexOfFirst { it.patientUid == newP.patientUid }
+                        if (newIdx >= 0) selectedPatientIndex = newIdx
+                        Toast.makeText(context, "Patient Linked Successfully!", Toast.LENGTH_SHORT).show()
+                    },
+                    onDismiss = { showPatientSelectionDialog = false }
+                )
+            }
         }
     }
 
@@ -598,8 +656,9 @@ private fun getGreetingMessage(): String {
 @Composable
 private fun TopBar(
     userProfile: UserProfile,
-    onBell: () -> Unit,
-    onAmbulanceClick: () -> Unit,
+    isCaregiver: Boolean = false,
+    activePatientName: String = "",
+    onPatientSelectorClick: () -> Unit,
     onAvatarClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -611,17 +670,48 @@ private fun TopBar(
     ) {
         Column {
             Text(greeting, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            Text("Hi, ${userProfile.firstName}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Hi, ${userProfile.firstName}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Surface(
+                    color = if (isCaregiver) cs.secondaryContainer else cs.primaryContainer,
+                    shape = MaterialTheme.shapes.extraSmall
+                ) {
+                    Text(
+                        text = if (isCaregiver) "CAREGIVER" else "PATIENT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isCaregiver) cs.onSecondaryContainer else cs.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (isCaregiver && activePatientName.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                AssistChip(
+                    onClick = onPatientSelectorClick,
+                    label = { Text("Monitoring: $activePatientName ▾", fontWeight = FontWeight.Bold) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = cs.primaryContainer.copy(alpha = 0.5f),
+                        labelColor = cs.onPrimaryContainer
+                    )
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalIconButton(
-                onClick = onAmbulanceClick,
+                onClick = onPatientSelectorClick,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = cs.errorContainer,
-                    contentColor = cs.onErrorContainer,
+                    containerColor = if (isCaregiver) cs.primaryContainer else cs.errorContainer,
+                    contentColor = if (isCaregiver) cs.onPrimaryContainer else cs.onErrorContainer,
                 ),
             ) {
-                Icon(Icons.Outlined.LocalHospital, contentDescription = "Call Ambulance")
+                Icon(
+                    imageVector = if (isCaregiver) Icons.Outlined.Group else Icons.Outlined.LocalHospital,
+                    contentDescription = if (isCaregiver) "Select Assigned Patient" else "Call Ambulance"
+                )
             }
             Box(
                 Modifier
@@ -640,6 +730,134 @@ private fun TopBar(
             }
         }
     }
+}
+
+@Composable
+private fun CaregiverPatientSelectorDialog(
+    patients: List<LinkedPatient>,
+    selectedIndex: Int,
+    onSelectPatient: (Int) -> Unit,
+    onLinkNewCode: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var codeInput by remember { mutableStateOf("") }
+    val cs = MaterialTheme.colorScheme
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = "Assigned Patients",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Choose a patient to view their medication schedule and reports, or link a new patient:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                patients.forEachIndexed { idx, p ->
+                    val isSelected = idx == selectedIndex
+                    OutlinedCard(
+                        onClick = {
+                            onSelectPatient(idx)
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = if (isSelected) BorderStroke(2.dp, cs.primary) else CardDefaults.outlinedCardBorder(),
+                        colors = CardDefaults.outlinedCardColors(
+                            containerColor = if (isSelected) cs.primaryContainer.copy(alpha = 0.25f) else cs.surface
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    onSelectPatient(idx)
+                                    onDismiss()
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = p.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    text = "${p.age} yrs · ${p.gender} · ${p.medicalNotes}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Code: ${p.shareCode}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = cs.outlineVariant)
+
+                Text(
+                    text = "Link New Patient via Share Code",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = codeInput,
+                        onValueChange = { codeInput = it.uppercase() },
+                        placeholder = { Text("e.g. MED-347087") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (codeInput.isNotBlank()) {
+                                onLinkNewCode(codeInput.trim())
+                                codeInput = ""
+                                onDismiss()
+                            }
+                        },
+                        enabled = codeInput.isNotBlank()
+                    ) {
+                        Text("Link")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }
 
 @Composable
@@ -1162,14 +1380,23 @@ private fun EmptyView(tab: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun BottomNav(current: String, onSelect: (String) -> Unit) {
-    val items = listOf(
-        Triple("Home", stringResource(R.string.nav_home), Icons.Outlined.Home),
-        Triple("Medicines", stringResource(R.string.nav_medicines), Icons.Outlined.Medication),
-        Triple("Med Info", stringResource(R.string.nav_info), Icons.Outlined.LocalHospital),
-        Triple("History", stringResource(R.string.nav_history), Icons.Outlined.History),
-        Triple("Settings", stringResource(R.string.nav_settings), Icons.Outlined.Settings),
-    )
+private fun BottomNav(current: String, role: UserRole = UserRole.PATIENT, onSelect: (String) -> Unit) {
+    val items = if (role == UserRole.CAREGIVER) {
+        listOf(
+            Triple("Home", "Patients", Icons.Outlined.Home),
+            Triple("Medicines", stringResource(R.string.nav_medicines), Icons.Outlined.Medication),
+            Triple("History", "Reports", Icons.Outlined.History),
+            Triple("Settings", stringResource(R.string.nav_settings), Icons.Outlined.Settings),
+        )
+    } else {
+        listOf(
+            Triple("Home", stringResource(R.string.nav_home), Icons.Outlined.Home),
+            Triple("Medicines", stringResource(R.string.nav_medicines), Icons.Outlined.Medication),
+            Triple("Med Info", stringResource(R.string.nav_info), Icons.Outlined.LocalHospital),
+            Triple("History", stringResource(R.string.nav_history), Icons.Outlined.History),
+            Triple("Settings", stringResource(R.string.nav_settings), Icons.Outlined.Settings),
+        )
+    }
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         items.forEach { (tabKey, displayLabel, icon) ->
             NavigationBarItem(
