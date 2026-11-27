@@ -35,9 +35,11 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -71,6 +73,7 @@ fun SettingsScreen(
     dataManager: DataManager? = null,
     onLanguageChange: ((String) -> Unit)? = null,
     onThemeModeChange: ((String) -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val dm = remember { dataManager ?: DataManager(context) }
@@ -159,6 +162,47 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+
+        // Category 0: Account & Session
+        item {
+            val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            CategoryCard(title = "Account & Session") {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BadgeIcon(icon = androidx.compose.material.icons.Icons.Outlined.Person, bgColor = Color(0xFFFEE2E2), iconColor = Color(0xFFDC2626))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentUser?.email ?: "Signed in user",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "UID: ${currentUser?.uid?.take(8) ?: "N/A"}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            AuthManager.signOut()
+                            onSignOut?.invoke()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.5f))
+                    ) {
+                        Text("Sign Out & Switch Account", fontWeight = FontWeight.Bold)
                     }
                 }
             }

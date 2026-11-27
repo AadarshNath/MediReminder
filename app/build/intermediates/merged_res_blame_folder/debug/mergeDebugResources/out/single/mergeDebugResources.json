@@ -1,6 +1,10 @@
 [
     {
-        "merged": "com.medassist.app-debug-36:/drawable_ic_logo.xml.flat",
-        "source": "com.medassist.app-main-38:/drawable/ic_logo.xml"
+        "merged": "com.medassist.app-debug-50:/drawable_ic_logo.xml.flat",
+        "source": "com.medassist.app-main-52:/drawable/ic_logo.xml"
+    },
+    {
+        "merged": "com.medassist.app-debug-50:/xml_file_paths.xml.flat",
+        "source": "com.medassist.app-main-52:/xml/file_paths.xml"
     }
 ]

@@ -137,4 +137,7 @@ class DataManager(context: Context) {
 
     fun getThemeMode(): String = prefs.getString("theme_mode", "system") ?: "system"
     fun setThemeMode(mode: String) = prefs.edit().putString("theme_mode", mode).apply()
+
+    fun isProfileSetup(uid: String): Boolean = prefs.getBoolean("profile_setup_$uid", false)
+    fun markProfileSetup(uid: String) = prefs.edit().putBoolean("profile_setup_$uid", true).apply()
 }

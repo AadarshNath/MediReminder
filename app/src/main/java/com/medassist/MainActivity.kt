@@ -163,6 +163,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var appThemeMode by remember { mutableStateOf(dataManager.getThemeMode()) }
+            var currentUser by remember { mutableStateOf(AuthManager.getCurrentUser()) }
+            var needsProfileSetup by remember {
+                mutableStateOf(
+                    currentUser != null && !dataManager.isProfileSetup(currentUser!!.uid)
+                )
+            }
+
             MedAssistTheme(themeMode = appThemeMode) {
                 var showSplash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
@@ -171,10 +178,29 @@ class MainActivity : ComponentActivity() {
                 }
                 if (showSplash) {
                     MedAssistSplashScreen()
+                } else if (currentUser == null) {
+                    LoginScreen(
+                        onLoginSuccess = {
+                            currentUser = AuthManager.getCurrentUser()
+                            needsProfileSetup = currentUser != null && !dataManager.isProfileSetup(currentUser!!.uid)
+                        }
+                    )
+                } else if (needsProfileSetup) {
+                    ProfileSetupScreen(
+                        onProfileCompleted = { profile ->
+                            dataManager.saveUserProfile(profile)
+                            currentUser?.let { dataManager.markProfileSetup(it.uid) }
+                            needsProfileSetup = false
+                        }
+                    )
                 } else {
                     MedAssistApp(
                         dataManager = dataManager,
-                        onThemeModeChange = { appThemeMode = it }
+                        onThemeModeChange = { appThemeMode = it },
+                        onSignOut = {
+                            currentUser = null
+                            needsProfileSetup = false
+                        }
                     )
                 }
             }
@@ -248,6 +274,7 @@ private fun Context.findActivityOwner(): ActivityResultRegistryOwner? {
 fun MedAssistApp(
     dataManager: DataManager,
     onThemeModeChange: ((String) -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var appLanguage by remember { mutableStateOf(dataManager.getLanguageCode()) }
@@ -404,7 +431,8 @@ fun MedAssistApp(
                     SettingsScreen(
                         dataManager = dataManager,
                         onLanguageChange = { appLanguage = it },
-                        onThemeModeChange = onThemeModeChange
+                        onThemeModeChange = onThemeModeChange,
+                        onSignOut = onSignOut
                     )
                 } else if (tab == "Medicines" || tab == "Medicine") {
                     Column(
