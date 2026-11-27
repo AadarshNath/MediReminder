@@ -42,16 +42,21 @@ object GeminiVisionApiClient {
             Extract ALL prescribed medicines and return ONLY a valid raw JSON array with no extra text or markdown formatting (no ```json code blocks):
             [
               {
-                "name": "Medicine Name with dosage strength (e.g. Azithromycin 250mg or Sinarest 100mg)",
+                "name": "Medicine Name (e.g. Azithromycin or Sinarest)",
+                "strength": "500mg",
                 "form": "Pill",
-                "instructions": "Daily: 1-0-1 After Food"
+                "instructions": "Daily: 1-0-1 After Food",
+                "mealInstruction": "After food",
+                "suggestedTime24": "08:00"
               }
             ]
             Rules:
             1. "form" MUST be one of: "Pill", "Syrup", "Injection", "Drops", "Inhaler", "Powder".
-            2. "name" should be the clean brand name or generic medicine name (e.g. "Azithromycin 250mg", "Sinarest 100mg", "Dolo 650mg").
-            3. "instructions" should be the prescribed dosage & frequency (e.g. "Daily: 1-0-1", "Twice a day", "Once a day").
-            4. STRICTLY IGNORE: Lab tests (such as RT-PCR, Dengue Antigen, Fever Profile, CBC, ESR, CRP, CT Chest), Doctor's Advice (such as steam inhalation, isolate, drink warm water), Hospital headers, and Doctor IDs.
+            2. "name" should be the clean brand name or generic medicine name (e.g. "Azithromycin", "Sinarest", "Dolo").
+            3. "strength" should be the strength metric (e.g. "500mg", "650mg", "100ml", "60K IU").
+            4. "instructions" should be the prescribed dosage & frequency (e.g. "Daily: 1-0-1", "Twice a day", "Once a day").
+            5. "mealInstruction" should be "Before food", "After food", "With food", or "None".
+            6. STRICTLY IGNORE: Lab tests (such as RT-PCR, Dengue Antigen, Fever Profile, CBC, ESR, CRP, CT Chest), Doctor's Advice (such as steam inhalation, isolate, drink warm water), Hospital headers, and Doctor IDs.
         """.trimIndent()
 
         val payload = JSONObject().apply {
@@ -130,6 +135,8 @@ object GeminiVisionApiClient {
                                     val name = item.optString("name").trim()
                                     val formStr = item.optString("form").trim()
                                     val instructions = item.optString("instructions").trim()
+                                    val rawStrength = item.optString("strength").trim()
+                                    val rawMealInst = item.optString("mealInstruction").trim()
 
                                     val form = when {
                                         formStr.contains("Syrup", ignoreCase = true) -> MedForm.Syrup
@@ -140,13 +147,25 @@ object GeminiVisionApiClient {
                                         else -> MedForm.Pill
                                     }
 
+                                    val parsedStrength = rawStrength.ifEmpty {
+                                        PrescriptionNlpProcessor.extractStrength("$name $instructions")
+                                    }
+                                    val parsedMealInst = rawMealInst.ifEmpty {
+                                        PrescriptionNlpProcessor.extractMealInstruction("$name $instructions")
+                                    }
+                                    val parsedSchedule = PrescriptionNlpProcessor.extractSchedule(instructions)
+
                                     if (name.isNotBlank()) {
                                         resultList.add(
                                             ScannedMedicineCandidate(
                                                 name = name,
-                                                instructions = instructions.ifEmpty { "Take as directed" },
+                                                instructions = parsedSchedule.instructionLabel.ifEmpty { instructions.ifEmpty { "Take as directed" } },
                                                 form = form,
-                                                quantity = 1,
+                                                strength = parsedStrength,
+                                                mealInstruction = parsedMealInst,
+                                                frequency = parsedSchedule.frequency,
+                                                suggestedTime24 = parsedSchedule.time24,
+                                                quantity = parsedSchedule.quantity,
                                                 isDatabaseVerified = true,
                                                 genericSalt = "",
                                                 apiSource = "Gemini AI ($modelName)"

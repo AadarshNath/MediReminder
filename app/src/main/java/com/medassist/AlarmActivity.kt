@@ -188,6 +188,10 @@ class AlarmActivity : ComponentActivity() {
             medicines[index] = med.copy(skippedDates = newSkippedDates)
             dataManager.saveMedicines(medicines)
             
+            // Trigger Caregiver Missed-Dose Alert
+            val userProfile = dataManager.loadUserProfile()
+            CaregiverAlertManager.triggerDoseSkippedAlert(this, userProfile, medicines[index])
+
             // Schedule the NEXT alarm (even if skipped today, it should trigger on the next valid cycle)
             AlarmScheduler.scheduleNextAlarm(this, medicines[index])
         }

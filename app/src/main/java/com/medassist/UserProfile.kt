@@ -1,6 +1,8 @@
 package com.medassist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+enum class UserRole(val label: String) {
+    PATIENT("Patient"),
+    CAREGIVER("Caregiver / Supervisor")
+}
+
 data class UserProfile(
     val firstName: String = "Maya",
     val lastName: String = "Baker",
@@ -55,6 +62,10 @@ data class UserProfile(
     val bloodGroup: String = "O+",
     val medicalConditions: String = "Vitamin D Deficiency",
     val emergencyContact: String = "+1 (555) 019-2834",
+    val role: UserRole = UserRole.PATIENT,
+    val caregiverPhone: String = "",
+    val caregiverEmail: String = "",
+    val linkingCode: String = "",
 ) {
     val name: String
         get() = "$firstName $lastName".trim()
@@ -86,11 +97,16 @@ fun ProfileScreen(
     var bloodGroup by remember(profile) { mutableStateOf(profile.bloodGroup) }
     var conditions by remember(profile) { mutableStateOf(profile.medicalConditions) }
     var contact by remember(profile) { mutableStateOf(profile.emergencyContact) }
+    var roleChoice by remember(profile) { mutableStateOf(profile.role) }
+    var caregiverPhoneStr by remember(profile) { mutableStateOf(profile.caregiverPhone) }
 
     var isEditing by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Back Navigation Header
@@ -146,11 +162,44 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold,
                     color = cs.onSurface,
                 )
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.material3.Surface(
+                    color = if (profile.role == UserRole.CAREGIVER) cs.secondaryContainer else cs.primaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = profile.role.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (profile.role == UserRole.CAREGIVER) cs.onSecondaryContainer else cs.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "${profile.age} years old · ${profile.gender}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )
+            }
+        }
+
+        if (profile.role == UserRole.PATIENT) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = cs.primaryContainer.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Caregiver Share Code", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.primary)
+                    Text("Share this 6-digit code with your caregiver or supervisor so they can link and monitor your medicine schedule.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    val shareCode = remember(profile.linkingCode) {
+                        if (profile.linkingCode.isNotBlank()) profile.linkingCode else "MED-" + (100000..999999).random()
+                    }
+                    androidx.compose.material3.Surface(color = cs.surface, shape = MaterialTheme.shapes.medium, border = androidx.compose.foundation.BorderStroke(1.dp, cs.primary)) {
+                        Text(shareCode, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = cs.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                }
             }
         }
 
@@ -172,11 +221,15 @@ fun ProfileScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    ProfileDetailRow(icon = Icons.Outlined.Person, label = "Role", value = profile.role.label)
                     ProfileDetailRow(icon = Icons.Outlined.Person, label = "Full Name", value = profile.name)
                     ProfileDetailRow(icon = Icons.Outlined.Badge, label = "Age & Gender", value = "${profile.age} yrs · ${profile.gender}")
                     ProfileDetailRow(icon = Icons.Outlined.Bloodtype, label = "Blood Group", value = profile.bloodGroup)
                     ProfileDetailRow(icon = Icons.Outlined.WarningAmber, label = "Medical Conditions", value = profile.medicalConditions)
                     ProfileDetailRow(icon = Icons.Outlined.Call, label = "Emergency Contact", value = profile.emergencyContact)
+                    if (profile.caregiverPhone.isNotBlank()) {
+                        ProfileDetailRow(icon = Icons.Outlined.Call, label = "Caregiver Phone", value = profile.caregiverPhone)
+                    }
                 }
             }
 
@@ -201,6 +254,22 @@ fun ProfileScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    Text("Select Account Role:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.FilterChip(
+                            selected = roleChoice == UserRole.PATIENT,
+                            onClick = { roleChoice = UserRole.PATIENT },
+                            label = { Text("Patient") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = roleChoice == UserRole.CAREGIVER,
+                            onClick = { roleChoice = UserRole.CAREGIVER },
+                            label = { Text("Caregiver / Supervisor") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = firstName,
@@ -258,10 +327,20 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
+                    OutlinedTextField(
+                        value = caregiverPhoneStr,
+                        onValueChange = { caregiverPhoneStr = it },
+                        label = { Text("Caregiver Mobile Number (for alerts)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = {
                             val parsedAge = ageStr.toIntOrNull() ?: profile.age
+                            val generatedCode = if (profile.linkingCode.isNotBlank()) profile.linkingCode else "MED-" + (100000..999999).random()
                             val updated = UserProfile(
                                 firstName = firstName.trim().ifEmpty { profile.firstName },
                                 lastName = lastName.trim().ifEmpty { profile.lastName },
@@ -270,6 +349,10 @@ fun ProfileScreen(
                                 bloodGroup = bloodGroup,
                                 medicalConditions = conditions.trim().ifEmpty { "None" },
                                 emergencyContact = contact.trim().ifEmpty { profile.emergencyContact },
+                                role = roleChoice,
+                                caregiverPhone = caregiverPhoneStr.trim(),
+                                caregiverEmail = profile.caregiverEmail,
+                                linkingCode = generatedCode,
                             )
                             onSaveProfile(updated)
                             isEditing = false

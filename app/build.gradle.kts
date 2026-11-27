@@ -66,9 +66,11 @@ dependencies {
     implementation("com.google.code.gson:gson:2.14.0")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
-    // Firebase BoM & Auth
+    // Firebase BoM & Auth & Firestore & Messaging
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.firebase:firebase-messaging-ktx")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }

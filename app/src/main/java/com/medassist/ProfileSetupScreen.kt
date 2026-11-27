@@ -21,9 +21,11 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun ProfileSetupScreen(
+    initialRole: UserRole = UserRole.PATIENT,
     onProfileCompleted: (UserProfile) -> Unit
 ) {
     val context = LocalContext.current
+    var selectedRole by remember(initialRole) { mutableStateOf(initialRole) }
     var firstName by remember { mutableStateOf("") }
     var lastName by remember { mutableStateOf("") }
     var ageStr by remember { mutableStateOf("") }
@@ -60,13 +62,54 @@ fun ProfileSetupScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Please enter your personal details so your reminders and emergency card are ready.",
+                text = "Please select your role and enter your personal details.",
                 fontSize = 14.sp,
                 color = hintColor,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Role Selection
+            Text(
+                text = "Select Account Role:",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = hintColor,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FilterChip(
+                    selected = selectedRole == UserRole.PATIENT,
+                    onClick = { selectedRole = UserRole.PATIENT },
+                    label = { Text("Patient", fontWeight = FontWeight.Bold) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = primaryCyan,
+                        selectedLabelColor = Color.Black,
+                        containerColor = surfaceColor,
+                        labelColor = textColor
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = selectedRole == UserRole.CAREGIVER,
+                    onClick = { selectedRole = UserRole.CAREGIVER },
+                    label = { Text("Caregiver / Supervisor", fontWeight = FontWeight.Bold) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = primaryCyan,
+                        selectedLabelColor = Color.Black,
+                        containerColor = surfaceColor,
+                        labelColor = textColor
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             // First & Last Name
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -218,6 +261,7 @@ fun ProfileSetupScreen(
                         return@Button
                     }
                     val age = ageStr.toIntOrNull() ?: 25
+                    val generatedCode = "MED-" + (100000..999999).random()
                     val profile = UserProfile(
                         firstName = firstName.trim(),
                         lastName = lastName.trim(),
@@ -225,7 +269,9 @@ fun ProfileSetupScreen(
                         gender = gender.trim().ifEmpty { "Other" },
                         bloodGroup = bloodGroup.trim().ifEmpty { "O+" },
                         medicalConditions = medicalConditions.trim(),
-                        emergencyContact = emergencyContact.trim().ifEmpty { "+1 (555) 019-2834" }
+                        emergencyContact = emergencyContact.trim().ifEmpty { "+1 (555) 019-2834" },
+                        role = selectedRole,
+                        linkingCode = generatedCode
                     )
                     onProfileCompleted(profile)
                 },
