@@ -75,8 +75,6 @@ fun MedicineListScreen(
     onEdit: (Medicine) -> Unit,
     onUpdateStock: ((id: Int, stock: Int, refillAt: Int) -> Unit)? = null,
     onDelete: ((id: Int) -> Unit)? = null,
-    onScanClick: (() -> Unit)? = null,
-    onAddClick: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var searchQuery by remember { mutableStateOf("") }
@@ -107,46 +105,7 @@ fun MedicineListScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (onScanClick != null) {
-                    Button(
-                        onClick = onScanClick,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.primaryContainer,
-                            contentColor = cs.onPrimaryContainer
-                        ),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AddAPhoto,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Scan Prescription", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
 
-                if (onAddClick != null) {
-                    FilledTonalButton(
-                        onClick = onAddClick,
-                        modifier = Modifier.weight(1f),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add Medicine", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -195,24 +154,6 @@ fun MedicineListScreen(
                         color = cs.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (onScanClick != null) {
-                            Button(onClick = onScanClick) {
-                                Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Scan Prescription")
-                            }
-                        }
-                        if (onAddClick != null) {
-                            OutlinedButton(onClick = onAddClick) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add Manually")
-                            }
-                        }
-                    }
                 }
             }
         } else {
