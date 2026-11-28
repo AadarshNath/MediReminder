@@ -2,8 +2,13 @@ package com.medassist
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +24,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Message
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +46,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +73,9 @@ data class DayAdherenceSummary(
     val skippedCount: Int,
     val pendingCount: Int,
     val adherencePercent: Int?,
+    val takenMedNames: List<String>,
+    val skippedMedNames: List<String>,
+    val pendingMedNames: List<String>,
 )
 
 @Composable
@@ -82,18 +99,22 @@ fun HistoryScreen(
         val dates = (0..6).map { daysAgo ->
             val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }
             val dateStr = dateFormat.format(cal.time)
-            val displayLabel = if (daysAgo == 0) "Today (${displayFormat.format(cal.time)})"
-            else if (daysAgo == 1) "Yesterday (${displayFormat.format(cal.time)})"
+            val displayLabel = if (daysAgo == 0) "Today"
+            else if (daysAgo == 1) "Yesterday"
             else displayFormat.format(cal.time)
 
             val initial = initialFormat.format(cal.time).uppercase()
             val isToday = daysAgo == 0
 
-            // Filter scheduled medicines for this specific day
             val scheduledForDay = medicines.filter { isMedicineScheduledOnDate(it, cal) }
             val total = scheduledForDay.size
-            val taken = scheduledForDay.count { it.takenDates.contains(dateStr) }
-            val skipped = scheduledForDay.count { it.skippedDates.contains(dateStr) }
+
+            val takenMeds = scheduledForDay.filter { it.takenDates.contains(dateStr) }
+            val skippedMeds = scheduledForDay.filter { it.skippedDates.contains(dateStr) }
+            val pendingMeds = scheduledForDay.filter { !it.takenDates.contains(dateStr) && !it.skippedDates.contains(dateStr) }
+
+            val taken = takenMeds.size
+            val skipped = skippedMeds.size
             val pending = (total - taken - skipped).coerceAtLeast(0)
 
             val percent = if (total > 0) ((taken.toFloat() / total.toFloat()) * 100).toInt() else null
@@ -107,7 +128,10 @@ fun HistoryScreen(
                 takenCount = taken,
                 skippedCount = skipped,
                 pendingCount = pending,
-                adherencePercent = percent
+                adherencePercent = percent,
+                takenMedNames = takenMeds.map { "${it.name} ${it.strength}".trim() },
+                skippedMedNames = skippedMeds.map { "${it.name} ${it.strength}".trim() },
+                pendingMedNames = pendingMeds.map { "${it.name} ${it.strength}".trim() }
             )
         }
         dates
@@ -116,65 +140,34 @@ fun HistoryScreen(
     val overallTaken = sevenDaySummaries.sumOf { it.takenCount }
     val overallTotal = sevenDaySummaries.sumOf { it.totalScheduled }
     val overallSkipped = sevenDaySummaries.sumOf { it.skippedCount }
-    val overallPending = sevenDaySummaries.sumOf { it.pendingCount }
     val overallPercent = if (overallTotal > 0) ((overallTaken.toFloat() / overallTotal.toFloat()) * 100).toInt() else 100
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Header
-        item {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = if (isCaregiver) "Patient Adherence Report" else stringResource(R.string.history_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onSurface
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isCaregiver && patientProfile != null) "Monitoring medication adherence stats for ${patientProfile.name}" else stringResource(R.string.history_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant
-                )
-            }
-        }
-
+        // Caregiver Quick Contact Banner
         if (isCaregiver && patientProfile != null) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
-                    shape = MaterialTheme.shapes.large
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Caregiver Supervisor Controls",
+                            text = "Caregiver Quick Contact",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = cs.onSurface
                         )
-                        Text(
-                            text = "Direct contact and share report tools for ${patientProfile.name}:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -185,11 +178,12 @@ fun HistoryScreen(
                                     val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$phone") }
                                     try { context.startActivity(intent) } catch (_: Exception) {}
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Call", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Call", style = MaterialTheme.typography.labelMedium)
                             }
 
                             OutlinedButton(
@@ -198,16 +192,17 @@ fun HistoryScreen(
                                     val intent = Intent(Intent.ACTION_SENDTO).apply { data = Uri.parse("smsto:$phone") }
                                     try { context.startActivity(intent) } catch (_: Exception) {}
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Outlined.Message, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("SMS", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(6.dp))
+                                Text("SMS", style = MaterialTheme.typography.labelMedium)
                             }
 
                             OutlinedButton(
                                 onClick = {
-                                    val reportText = "MedAssist Adherence Report for ${patientProfile.name}:\nOverall Score: $overallPercent%\nTaken: $overallTaken / $overallTotal doses\nSkipped: $overallSkipped doses\nPending: $overallPending doses."
+                                    val reportText = "MedAssist Adherence Report for ${patientProfile.firstName}:\nOverall Score: $overallPercent%\nTaken: $overallTaken / $overallTotal doses\nSkipped: $overallSkipped doses."
                                     val sendIntent = Intent().apply {
                                         action = Intent.ACTION_SEND
                                         putExtra(Intent.EXTRA_TEXT, reportText)
@@ -215,11 +210,12 @@ fun HistoryScreen(
                                     }
                                     try { context.startActivity(Intent.createChooser(sendIntent, "Share Adherence Report")) } catch (_: Exception) {}
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Share", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -227,31 +223,33 @@ fun HistoryScreen(
             }
         }
 
+        // Low Stock Warning Banner
         if (lowStockMeds.isNotEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
-                    shape = MaterialTheme.shapes.medium
+                    colors = CardDefaults.cardColors(containerColor = cs.errorContainer.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Outlined.Warning, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(24.dp))
+                        Icon(Icons.Outlined.Warning, contentDescription = null, tint = cs.error, modifier = Modifier.size(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Low Stock Warning (${lowStockMeds.size} medicines)",
+                                text = "Low Stock Alert (${lowStockMeds.size} medicines)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF92400E)
+                                color = cs.onErrorContainer
                             )
                             val names = lowStockMeds.joinToString(", ") { "${it.name} (${it.stock} left)" }
                             Text(
-                                text = "Please arrange refills soon for: $names",
+                                text = "Refill needed soon for: $names",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF92400E)
+                                color = cs.onErrorContainer.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -259,80 +257,118 @@ fun HistoryScreen(
             }
         }
 
-        // 2. 7-Day Adherence Score Card
+        // 1. Enhanced Hero 7-Day Adherence Overview Card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = cs.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                shape = RoundedCornerShape(22.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Analytics,
+                                    contentDescription = null,
+                                    tint = cs.onPrimaryContainer,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (isCaregiver) "Patient Adherence Score" else stringResource(R.string.adherence_score_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = cs.onSurface
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "$overallTaken of $overallTotal doses completed ($overallSkipped skipped)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (overallPercent >= 80) cs.primary else cs.surfaceContainerHigh,
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
                             Text(
-                                text = stringResource(R.string.adherence_score_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = "$overallTaken of $overallTotal doses taken ($overallSkipped skipped, $overallPending pending)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
+                                text = "$overallPercent%",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Black,
+                                color = if (overallPercent >= 80) cs.onPrimary else cs.onSurface,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
-                        Text(
-                            text = "$overallPercent%",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFEA580C)
-                        )
                     }
 
                     LinearProgressIndicator(
-                        progress = { overallPercent / 100f },
+                        progress = { (overallPercent / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
+                            .height(10.dp)
                             .clip(CircleShape),
-                        color = Color(0xFFEA580C),
-                        trackColor = cs.surfaceVariant,
+                        color = cs.primary,
+                        trackColor = cs.surfaceContainerHigh,
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // 7-Day Circles Row
+                    // 7-Day Progress Circles
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         sevenDaySummaries.reversed().forEach { summary ->
+                            val isCompleted = (summary.adherencePercent ?: 0) >= 100 && summary.totalScheduled > 0
+                            val isPartial = (summary.adherencePercent ?: 0) in 1..99
+
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (summary.isToday) Color(0xFFEA580C)
-                                            else cs.surfaceVariant
+                                            when {
+                                                summary.isToday -> cs.primary
+                                                isCompleted -> cs.primaryContainer
+                                                isPartial -> cs.surfaceContainerHigh
+                                                else -> cs.surfaceContainerHighest
+                                            }
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (summary.isToday) "${summary.takenCount}/${summary.totalScheduled}" else "${summary.takenCount}",
+                                        text = "${summary.takenCount}/${summary.totalScheduled}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (summary.isToday) Color.White else cs.onSurfaceVariant
+                                        color = when {
+                                            summary.isToday -> cs.onPrimary
+                                            isCompleted -> cs.onPrimaryContainer
+                                            else -> cs.onSurfaceVariant
+                                        }
                                     )
                                 }
                                 Text(
@@ -348,124 +384,237 @@ fun HistoryScreen(
             }
         }
 
-        // 3. Daily Adherence List Header
+        // 2. Smart Health Insight Banner
+        item {
+            val insightMessage = when {
+                overallPercent >= 100 -> "🌟 Perfect Adherence! 100% of doses taken over the last 7 days. Excellent consistency for optimal therapeutic effect."
+                overallPercent >= 80 -> "👍 Great Progress! You've completed $overallPercent% of your doses this week. Keep up the consistent routine."
+                overallPercent >= 50 -> "💡 Fair Consistency ($overallPercent%). Setting alarms or enabling voice reminders can help you avoid missing doses."
+                else -> "⚠️ Dosing Attention Needed. Overall completion is $overallPercent%. Timely medication intake is crucial for effective treatment."
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+                shape = RoundedCornerShape(18.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(cs.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Smart Health Insight",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = insightMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Section Title
         item {
             Text(
                 text = stringResource(R.string.daily_adherence_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = cs.onSurface
+                color = cs.primary,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
         }
 
-        // 4. Daily Adherence Breakdown Cards
+        // 4. Daily History List Cards
         items(sevenDaySummaries) { summary ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (summary.isToday) cs.surfaceVariant.copy(alpha = 0.5f) else cs.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = summary.displayLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = cs.onSurface
-                            )
-                            if (summary.isToday) {
-                                Surface(
-                                    color = cs.primary,
-                                    shape = MaterialTheme.shapes.extraSmall
-                                ) {
-                                    Text(
-                                        text = "CURRENT",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (summary.adherencePercent != null) {
-                            Surface(
-                                color = Color(0xFFFFEDD5),
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(
-                                    text = "${summary.adherencePercent}% Adherence",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFEA580C),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        } else {
-                            Surface(
-                                color = cs.surfaceVariant,
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(
-                                    text = "No doses scheduled",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Stat Pills Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        StatPill("Total", summary.totalScheduled.toString(), cs.surfaceVariant, cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        StatPill(stringResource(R.string.stat_taken), summary.takenCount.toString(), Color(0xFFDCFCE7), Color(0xFF16A34A), modifier = Modifier.weight(1f))
-                        StatPill(stringResource(R.string.stat_skipped), summary.skippedCount.toString(), Color(0xFFFFEDD5), Color(0xFFEA580C), modifier = Modifier.weight(1f))
-                        StatPill(stringResource(R.string.stat_pending), summary.pendingCount.toString(), Color(0xFFE0F2FE), Color(0xFF0284C7), modifier = Modifier.weight(1f))
-                    }
-                }
-            }
+            DailyAdherenceCard(summary = summary)
         }
     }
 }
 
 @Composable
-private fun StatPill(
-    label: String,
-    value: String,
-    bgColor: Color,
-    textColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        color = bgColor,
-        shape = MaterialTheme.shapes.small
+private fun DailyAdherenceCard(summary: DayAdherenceSummary) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        colors = CardDefaults.cardColors(
+            containerColor = if (summary.isToday) cs.surfaceContainerHigh else cs.surfaceContainerLow
+        ),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = textColor)
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = textColor)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = summary.displayLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface
+                    )
+                    if (summary.isToday) {
+                        Surface(
+                            color = cs.primary,
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                text = "TODAY",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onPrimary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (summary.adherencePercent != null) {
+                    Surface(
+                        color = if (summary.adherencePercent >= 80) cs.primaryContainer else cs.surfaceContainerHigh,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "${summary.adherencePercent}% Adherence",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (summary.adherencePercent >= 80) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        color = cs.surfaceContainerHighest,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "No doses",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            // Summary Dose Line
+            Text(
+                text = if (summary.totalScheduled > 0) {
+                    "${summary.takenCount} of ${summary.totalScheduled} doses taken" +
+                            if (summary.skippedCount > 0) " (${summary.skippedCount} skipped)" else ""
+                } else {
+                    "No medicines scheduled for this date"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant
+            )
+
+            // Mini Progress Bar
+            if (summary.totalScheduled > 0) {
+                val progress = (summary.takenCount.toFloat() / summary.totalScheduled.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = cs.primary,
+                    trackColor = cs.surfaceContainerHighest
+                )
+            }
+
+            // Expandable Medicine Name Breakdown
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+
+                    if (summary.takenMedNames.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Taken: ${summary.takenMedNames.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface
+                            )
+                        }
+                    }
+
+                    if (summary.skippedMedNames.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = null, tint = cs.error, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Skipped: ${summary.skippedMedNames.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.error
+                            )
+                        }
+                    }
+
+                    if (summary.pendingMedNames.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Pending: ${summary.pendingMedNames.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
