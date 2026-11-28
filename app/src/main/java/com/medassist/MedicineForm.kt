@@ -127,7 +127,7 @@ fun MedicineFormScreen(
     draft: Medicine,
     isNew: Boolean,
     nextId: Int = 100,
-    autoOpenScan: Boolean = false,
+    autoScanMode: Int = 0,
     onSave: (Medicine) -> Unit,
     onSaveMultiple: ((List<Medicine>) -> Unit)? = null,
     onDelete: (Int) -> Unit,
@@ -162,12 +162,7 @@ fun MedicineFormScreen(
         initialSelectedDateMillis = dateToMillis(draft.startDate)
     )
 
-    LaunchedEffect(autoOpenScan) {
-        if (autoOpenScan) {
-            delay(150)
-            showScanOptionDialog = true
-        }
-    }
+
     var showScanWarningDialog by remember { mutableStateOf(false) }
     var showCandidateSelectionDialog by remember { mutableStateOf(false) }
     var scannedCandidates by remember { mutableStateOf<List<ScannedMedicineCandidate>>(emptyList()) }
@@ -329,6 +324,19 @@ fun MedicineFormScreen(
             Toast.makeText(context, "No camera application found on this device", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Could not request camera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(autoScanMode) {
+        if (autoScanMode == 1) {
+            delay(150)
+            onTakeCameraPhoto()
+        } else if (autoScanMode == 2) {
+            delay(150)
+            launchPhotoPicker()
+        } else if (autoScanMode == 3) {
+            delay(150)
+            showScanOptionDialog = true
         }
     }
 
@@ -622,6 +630,7 @@ fun MedicineFormScreen(
     if (showTimePicker) {
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             confirmButton = {
                 TextButton(onClick = {
                     form = form.copy(time24 = "%02d:%02d".format(timePickerState.hour, timePickerState.minute))
@@ -655,6 +664,7 @@ fun MedicineFormScreen(
     if (showScanOptionDialog) {
         AlertDialog(
             onDismissRequest = { showScanOptionDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
                     "Scan Prescription / Label",
@@ -754,6 +764,7 @@ fun MedicineFormScreen(
     if (showScanWarningDialog) {
         AlertDialog(
             onDismissRequest = { showScanWarningDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             icon = {
                 Icon(
                     Icons.Outlined.Warning,
@@ -793,6 +804,7 @@ fun MedicineFormScreen(
     if (showCandidateSelectionDialog) {
         AlertDialog(
             onDismissRequest = { showCandidateSelectionDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Column {
                     Text(

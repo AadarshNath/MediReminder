@@ -314,6 +314,7 @@ class AlarmActivity : ComponentActivity() {
     if (showSnoozeOptions) {
         AlertDialog(
             onDismissRequest = { showSnoozeOptions = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Snooze for...") },
             text = {
                 Column {

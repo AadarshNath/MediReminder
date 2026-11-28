@@ -249,6 +249,7 @@ fun MedicineListScreen(
     medicineToDelete?.let { med ->
         AlertDialog(
             onDismissRequest = { medicineToDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Delete Prescription?") },
             text = { Text("Are you sure you want to delete ${med.name}? This will also remove all scheduled reminders.") },
             confirmButton = {

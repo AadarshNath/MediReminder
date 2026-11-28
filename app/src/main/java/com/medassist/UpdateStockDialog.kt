@@ -44,6 +44,7 @@ fun UpdateStockDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Column {
                 Text(

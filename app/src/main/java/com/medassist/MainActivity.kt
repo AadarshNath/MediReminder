@@ -333,7 +333,8 @@ fun MedAssistApp(
         val savedMedicines = remember(activeTargetUid) { dataManager.loadMedicines(activeTargetUid) }
         val medicines = remember(activeTargetUid) { mutableStateListOf(*savedMedicines.toTypedArray()) }
         var editing by remember { mutableStateOf<Medicine?>(null) }
-        var autoOpenScan by remember { mutableStateOf(false) }
+        var autoScanMode by remember { mutableStateOf(0) }
+        var showHomeFabMenu by remember { mutableStateOf(false) }
         var reminder by remember { mutableStateOf<Medicine?>(null) }
         var showCalendar by remember { mutableStateOf(false) }
 
@@ -414,25 +415,25 @@ fun MedAssistApp(
                 draft = draft,
                 isNew = isNew,
                 nextId = nextId,
-                autoOpenScan = autoOpenScan,
+                autoScanMode = autoScanMode,
                 onSave = {
                     save(it)
-                    autoOpenScan = false
+                    autoScanMode = 0
                     editing = null
                 },
                 onSaveMultiple = { list ->
                     saveMultiple(list)
                     nextId += list.size
-                    autoOpenScan = false
+                    autoScanMode = 0
                     editing = null
                 },
                 onDelete = {
                     delete(it)
-                    autoOpenScan = false
+                    autoScanMode = 0
                     editing = null
                 },
                 onCancel = {
-                    autoOpenScan = false
+                    autoScanMode = 0
                     editing = null
                 },
             )
@@ -444,10 +445,7 @@ fun MedAssistApp(
             floatingActionButton = {
                 if (tab == "Home" || tab == "Today" || tab == "Medicines" || tab == "Medicine") {
                     FloatingActionButton(
-                        onClick = {
-                            editing = emptyDraft(nextId)
-                            nextId += 1
-                        },
+                        onClick = { showHomeFabMenu = true },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
@@ -511,16 +509,6 @@ fun MedAssistApp(
                             },
                             onDelete = { id ->
                                 delete(id)
-                            },
-                            onScanClick = {
-                                editing = emptyDraft(nextId)
-                                nextId += 1
-                                autoOpenScan = true
-                            },
-                            onAddClick = {
-                                editing = emptyDraft(nextId)
-                                nextId += 1
-                                autoOpenScan = false
                             }
                         )
                     }
@@ -573,16 +561,6 @@ fun MedAssistApp(
                                 pending = pendingCount
                             )
 
-                            Spacer(Modifier.height(18.dp))
-
-                            ScanPrescriptionCard(
-                                onScanClick = {
-                                    editing = emptyDraft(nextId)
-                                    nextId += 1
-                                    autoOpenScan = true
-                                }
-                            )
-
                             Spacer(Modifier.height(22.dp))
 
                             ScheduleSection(
@@ -624,6 +602,144 @@ fun MedAssistApp(
                         Toast.makeText(context, "Patient Linked Successfully!", Toast.LENGTH_SHORT).show()
                     },
                     onDismiss = { showPatientSelectionDialog = false }
+                )
+            }
+
+            if (showHomeFabMenu) {
+                AlertDialog(
+                    onDismissRequest = { showHomeFabMenu = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    title = {
+                        Text(
+                            "Scan Prescription / Label",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                "Choose how you want to add your medicine:",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            OutlinedCard(
+                                onClick = {
+                                    showHomeFabMenu = false
+                                    editing = emptyDraft(nextId)
+                                    nextId += 1
+                                    autoScanMode = 1
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            "Take Photo",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "Use camera to scan physical label",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedCard(
+                                onClick = {
+                                    showHomeFabMenu = false
+                                    editing = emptyDraft(nextId)
+                                    nextId += 1
+                                    autoScanMode = 2
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            "Choose from Gallery",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "Select existing photo from device",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            
+                            OutlinedCard(
+                                onClick = {
+                                    showHomeFabMenu = false
+                                    editing = emptyDraft(nextId)
+                                    nextId += 1
+                                    autoScanMode = 0
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Edit,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            "Add medicine manually",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "Enter medicine details yourself",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showHomeFabMenu = false }) {
+                            Text("Cancel")
+                        }
+                    }
                 )
             }
         }
@@ -745,6 +861,7 @@ private fun CaregiverPatientSelectorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Column {
                 Text(
@@ -1416,77 +1533,7 @@ private fun BottomNav(current: String, role: UserRole = UserRole.PATIENT, onSele
     }
 }
 
-@Composable
-private fun ScanPrescriptionCard(onScanClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = cs.primary),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.scan_hero_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = cs.onPrimary
-                )
-                Text(
-                    text = stringResource(R.string.scan_hero_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onPrimary.copy(alpha = 0.85f)
-                )
-                Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = onScanClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.surface,
-                        contentColor = cs.primary
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddAPhoto,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.scan_hero_button),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(cs.onPrimary.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AddAPhoto,
-                    contentDescription = null,
-                    tint = cs.onPrimary,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-        }
-    }
-}
+
 
 @Composable
 private fun CalendarDialog(
@@ -1517,6 +1564,7 @@ private fun CalendarDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = {
             Row(

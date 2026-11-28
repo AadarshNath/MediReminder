@@ -466,6 +466,7 @@ fun SettingsScreen(
     if (showDisclaimerDialog) {
         AlertDialog(
             onDismissRequest = { showDisclaimerDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             icon = { Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color(0xFFD97706)) },
             title = { Text("Clinical Safety Disclaimer") },
             text = {
@@ -486,6 +487,7 @@ fun SettingsScreen(
     if (showFeedbackDialog) {
         AlertDialog(
             onDismissRequest = { showFeedbackDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             icon = { Icon(Icons.Default.Feedback, contentDescription = null, tint = cs.primary) },
             title = { Text("Send Feedback") },
             text = {
