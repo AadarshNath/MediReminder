@@ -1,6 +1,10 @@
 package com.medassist.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -88,6 +92,60 @@ private val MedTrackerDarkColorScheme = darkColorScheme(
 )
 
 @Composable
+private fun animateColorScheme(targetColorScheme: ColorScheme): ColorScheme {
+    val animSpec = tween<Color>(durationMillis = 380, easing = FastOutSlowInEasing)
+
+    return ColorScheme(
+        primary = animateColorAsState(targetColorScheme.primary, animSpec, label = "primary").value,
+        onPrimary = animateColorAsState(targetColorScheme.onPrimary, animSpec, label = "onPrimary").value,
+        primaryContainer = animateColorAsState(targetColorScheme.primaryContainer, animSpec, label = "primaryContainer").value,
+        onPrimaryContainer = animateColorAsState(targetColorScheme.onPrimaryContainer, animSpec, label = "onPrimaryContainer").value,
+        inversePrimary = animateColorAsState(targetColorScheme.inversePrimary, animSpec, label = "inversePrimary").value,
+
+        secondary = animateColorAsState(targetColorScheme.secondary, animSpec, label = "secondary").value,
+        onSecondary = animateColorAsState(targetColorScheme.onSecondary, animSpec, label = "onSecondary").value,
+        secondaryContainer = animateColorAsState(targetColorScheme.secondaryContainer, animSpec, label = "secondaryContainer").value,
+        onSecondaryContainer = animateColorAsState(targetColorScheme.onSecondaryContainer, animSpec, label = "onSecondaryContainer").value,
+
+        tertiary = animateColorAsState(targetColorScheme.tertiary, animSpec, label = "tertiary").value,
+        onTertiary = animateColorAsState(targetColorScheme.onTertiary, animSpec, label = "onTertiary").value,
+        tertiaryContainer = animateColorAsState(targetColorScheme.tertiaryContainer, animSpec, label = "tertiaryContainer").value,
+        onTertiaryContainer = animateColorAsState(targetColorScheme.onTertiaryContainer, animSpec, label = "onTertiaryContainer").value,
+
+        background = animateColorAsState(targetColorScheme.background, animSpec, label = "background").value,
+        onBackground = animateColorAsState(targetColorScheme.onBackground, animSpec, label = "onBackground").value,
+
+        surface = animateColorAsState(targetColorScheme.surface, animSpec, label = "surface").value,
+        onSurface = animateColorAsState(targetColorScheme.onSurface, animSpec, label = "onSurface").value,
+
+        surfaceVariant = animateColorAsState(targetColorScheme.surfaceVariant, animSpec, label = "surfaceVariant").value,
+        onSurfaceVariant = animateColorAsState(targetColorScheme.onSurfaceVariant, animSpec, label = "onSurfaceVariant").value,
+
+        surfaceTint = animateColorAsState(targetColorScheme.surfaceTint, animSpec, label = "surfaceTint").value,
+        inverseSurface = animateColorAsState(targetColorScheme.inverseSurface, animSpec, label = "inverseSurface").value,
+        inverseOnSurface = animateColorAsState(targetColorScheme.inverseOnSurface, animSpec, label = "inverseOnSurface").value,
+
+        error = animateColorAsState(targetColorScheme.error, animSpec, label = "error").value,
+        onError = animateColorAsState(targetColorScheme.onError, animSpec, label = "onError").value,
+        errorContainer = animateColorAsState(targetColorScheme.errorContainer, animSpec, label = "errorContainer").value,
+        onErrorContainer = animateColorAsState(targetColorScheme.onErrorContainer, animSpec, label = "onErrorContainer").value,
+
+        outline = animateColorAsState(targetColorScheme.outline, animSpec, label = "outline").value,
+        outlineVariant = animateColorAsState(targetColorScheme.outlineVariant, animSpec, label = "outlineVariant").value,
+        scrim = animateColorAsState(targetColorScheme.scrim, animSpec, label = "scrim").value,
+
+        surfaceBright = animateColorAsState(targetColorScheme.surfaceBright, animSpec, label = "surfaceBright").value,
+        surfaceDim = animateColorAsState(targetColorScheme.surfaceDim, animSpec, label = "surfaceDim").value,
+
+        surfaceContainer = animateColorAsState(targetColorScheme.surfaceContainer, animSpec, label = "surfaceContainer").value,
+        surfaceContainerLow = animateColorAsState(targetColorScheme.surfaceContainerLow, animSpec, label = "surfaceContainerLow").value,
+        surfaceContainerLowest = animateColorAsState(targetColorScheme.surfaceContainerLowest, animSpec, label = "surfaceContainerLowest").value,
+        surfaceContainerHigh = animateColorAsState(targetColorScheme.surfaceContainerHigh, animSpec, label = "surfaceContainerHigh").value,
+        surfaceContainerHighest = animateColorAsState(targetColorScheme.surfaceContainerHighest, animSpec, label = "surfaceContainerHighest").value,
+    )
+}
+
+@Composable
 fun MedAssistTheme(
     themeMode: String = "system",
     content: @Composable () -> Unit,
@@ -98,10 +156,11 @@ fun MedAssistTheme(
         else -> isSystemInDarkTheme()
     }
 
-    val colors = if (darkTheme) MedTrackerDarkColorScheme else MedTrackerLightColorScheme
+    val targetColors = if (darkTheme) MedTrackerDarkColorScheme else MedTrackerLightColorScheme
+    val animatedColors = animateColorScheme(targetColors)
 
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = animatedColors,
         typography = MedAssistTypography,
         shapes = MedAssistShapes,
         content = content,

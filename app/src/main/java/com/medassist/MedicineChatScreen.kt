@@ -1,8 +1,5 @@
 package com.medassist
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,13 +23,9 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -53,8 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -66,6 +58,7 @@ import java.util.Locale
 fun MedicineChatScreen(
     activeMedicines: List<Medicine>,
     chatService: MedicineChatService = remember { MedicineChatService() },
+    topBar: (@Composable () -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -103,6 +96,7 @@ fun MedicineChatScreen(
 
     Scaffold(
         containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Surface(
                 color = cs.surface,
@@ -112,7 +106,7 @@ fun MedicineChatScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -159,85 +153,50 @@ fun MedicineChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
         ) {
-            Spacer(Modifier.height(12.dp))
-
-            // 1. Header Card
-            Surface(
-                color = cs.surfaceContainerLow,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(cs.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = cs.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "MedAssist AI",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = cs.onSurface
-                            )
-                            Surface(
-                                color = cs.primary.copy(alpha = 0.12f),
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = "Clinical Assistant",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = cs.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "Instant guidance on uses, side effects & interactions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                }
+            topBar?.let {
+                Spacer(Modifier.height(12.dp))
+                it()
+                Spacer(Modifier.height(10.dp))
+            } ?: run {
+                Spacer(Modifier.height(12.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // 2. Active Medications Quick Chips
-            if (activeMedicines.isNotEmpty()) {
-                Text(
-                    "Quick Ask (Your Medicines):",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp)
+            // MedAssist AI Bigger Centered Heading
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(30.dp)
                 )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "MedAssist AI",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    color = cs.onSurface
+                )
+            }
+
+            // Quick Ask Chips for Active Medicines
+            if (activeMedicines.isNotEmpty()) {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.CenterHorizontally),
+                    contentPadding = PaddingValues(bottom = 10.dp)
                 ) {
                     items(activeMedicines) { med ->
                         FilterChip(
                             selected = false,
-                            onClick = { sendMessage("Can you explain clinical uses, side effects, and precautions for ${med.name}?") },
+                            onClick = { sendMessage("Can you explain uses, side effects, and precautions for ${med.name}?") },
                             label = { Text(med.name, fontWeight = FontWeight.SemiBold) },
                             leadingIcon = {
                                 Icon(
@@ -257,35 +216,14 @@ fun MedicineChatScreen(
                 }
             }
 
-            // 3. Compact Safety Note
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = cs.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    "For educational info only. Consult your doctor for medical decisions.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cs.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // 4. Chat Messages List
+            // Chat Messages List (Occupies full remaining height)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
                     ChatBubble(message = msg)
@@ -296,7 +234,7 @@ fun MedicineChatScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            modifier = Modifier.padding(vertical = 4.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -314,7 +252,7 @@ fun MedicineChatScreen(
                             }
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
                             Text(
-                                "AI is reviewing clinical info...",
+                                "AI is reviewing medication info...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -368,7 +306,7 @@ private fun ChatBubble(message: ChatMessage) {
             shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth(if (isUser) 0.85f else 0.88f)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,

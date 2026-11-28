@@ -13,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,16 +24,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Feedback
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -42,11 +42,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -60,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     dataManager: DataManager? = null,
@@ -81,7 +84,6 @@ fun SettingsScreen(
 
     var voiceRemindersEnabled by remember { mutableStateOf(dm.isVoiceRemindersEnabled()) }
     var soundEnabled by remember { mutableStateOf(dm.isSoundEnabled()) }
-    var themeMode by remember { mutableStateOf(dm.getThemeMode()) }
     var languageCode by remember {
         val saved = dm.getLanguageCode()
         mutableStateOf(if (saved == "system" || saved == "te") "en" else saved)
@@ -133,65 +135,87 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
+        // 1. Top Header
         item {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(cs.primaryContainer, shape = MaterialTheme.shapes.medium),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = cs.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        // Category 0: Account & Session
+        // 2. Account & Profile Card
         item {
             val currentUser = AuthManager.getCurrentUser()
-            CategoryCard(title = "Account & Session") {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        BadgeIcon(icon = androidx.compose.material.icons.Icons.Outlined.Person, bgColor = Color(0xFFFEE2E2), iconColor = Color(0xFFDC2626))
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(cs.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = null,
+                                tint = cs.onPrimaryContainer,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = currentUser?.email ?: "Signed in user",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface
                             )
                             Text(
-                                text = "UID: ${currentUser?.uid?.take(8) ?: "N/A"}...",
+                                text = "UID: ${currentUser?.uid?.take(12) ?: "N/A"}...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
 
                     OutlinedButton(
                         onClick = {
@@ -199,43 +223,50 @@ fun SettingsScreen(
                             onSignOut?.invoke()
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.5f))
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = cs.error
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, cs.error.copy(alpha = 0.5f))
                     ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text("Sign Out & Switch Account", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Category 1: Reminders & Notifications
+        // 3. Reminders & Notifications
         item {
-            CategoryCard(title = stringResource(R.string.category_reminders)) {
-                // Voice Reminders Row
+            SettingsSectionGroup(title = stringResource(R.string.category_reminders)) {
+                // Voice Reminders
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        SettingItemLead(
+                            icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                            title = stringResource(R.string.setting_voice_reminders),
+                            subtitle = stringResource(R.string.setting_voice_desc),
                             modifier = Modifier.weight(1f)
-                        ) {
-                            BadgeIcon(icon = Icons.Default.VolumeUp, bgColor = Color(0xFFE0F2FE), iconColor = Color(0xFF0284C7))
-                            Column {
-                                Text(stringResource(R.string.setting_voice_reminders), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(stringResource(R.string.setting_voice_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            }
-                        }
+                        )
                         Switch(
                             checked = voiceRemindersEnabled,
                             onCheckedChange = {
                                 voiceRemindersEnabled = it
                                 dm.setVoiceRemindersEnabled(it)
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = cs.onPrimary, checkedTrackColor = cs.primary)
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = cs.onPrimary,
+                                checkedTrackColor = cs.primary
+                            )
                         )
                     }
 
@@ -245,18 +276,19 @@ fun SettingsScreen(
                             onClick = {
                                 VoiceReminderManager.speakText(context, "This is a test voice reminder for MedAssist.")
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.btn_test_voice))
+                            Text(stringResource(R.string.btn_test_voice), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
 
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
 
-                // Reminder Sound Chime Row
+                // Sound Chime
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -264,34 +296,30 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    SettingItemLead(
+                        icon = Icons.Outlined.Notifications,
+                        title = stringResource(R.string.setting_sound),
+                        subtitle = stringResource(R.string.setting_sound_desc),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        BadgeIcon(icon = Icons.Default.Notifications, bgColor = Color(0xFFDCFCE7), iconColor = Color(0xFF16A34A))
-                        Column {
-                            Text(stringResource(R.string.setting_sound), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.setting_sound_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
-                    }
+                    )
                     Switch(
                         checked = soundEnabled,
                         onCheckedChange = {
                             soundEnabled = it
                             dm.setSoundEnabled(it)
                         },
-                        colors = SwitchDefaults.colors(checkedThumbColor = cs.onPrimary, checkedTrackColor = cs.primary)
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = cs.onPrimary,
+                            checkedTrackColor = cs.primary
+                        )
                     )
                 }
 
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
 
-                // Test Local Notifications Row
-                SettingsActionRow(
-                    icon = Icons.Default.NotificationsActive,
-                    badgeBgColor = Color(0xFFFFEDD5),
-                    badgeIconColor = Color(0xFFEA580C),
+                // Test Local Notifications
+                SettingActionRow(
+                    icon = Icons.Outlined.NotificationsActive,
                     title = stringResource(R.string.setting_local_notifications),
                     subtitle = stringResource(R.string.setting_local_desc),
                     onClick = { sendTestNotification() }
@@ -299,144 +327,66 @@ fun SettingsScreen(
             }
         }
 
-        // Category 2: Regional & Display Settings
+        // 4. Regional & Language Settings
         item {
-            CategoryCard(title = "Display & Regional") {
-                // Theme Selection Section
+            SettingsSectionGroup(title = "Language Preferences") {
+                // Language Selection
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    SettingItemLead(
+                        icon = Icons.Outlined.Language,
+                        title = stringResource(R.string.setting_language),
+                        subtitle = stringResource(R.string.setting_language_desc)
+                    )
+
+                    val langOptions = listOf("en" to "English", "hi" to "हिंदी", "pa" to "ਪੰਜਾਬੀ")
+                    val selectedLangIndex = langOptions.indexOfFirst { it.first == languageCode }.coerceAtLeast(0)
+
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        BadgeIcon(icon = Icons.Default.Settings, bgColor = Color(0xFFF3E8FF), iconColor = Color(0xFF9333EA))
-                        Column {
-                            Text("App Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Choose system default, light, or dark theme", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        langOptions.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = index == selectedLangIndex,
+                                onClick = {
+                                    languageCode = option.first
+                                    dm.setLanguageCode(option.first)
+                                    LocaleHelper.applyLanguage(context, option.first)
+                                    onLanguageChange?.invoke(option.first)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = langOptions.size)
+                            ) {
+                                Text(option.second, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = themeMode == "system",
-                            onClick = {
-                                themeMode = "system"
-                                dm.setThemeMode("system")
-                                onThemeModeChange?.invoke("system")
-                            },
-                            label = { Text("System") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = themeMode == "light",
-                            onClick = {
-                                themeMode = "light"
-                                dm.setThemeMode("light")
-                                onThemeModeChange?.invoke("light")
-                            },
-                            label = { Text("Light") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = themeMode == "dark",
-                            onClick = {
-                                themeMode = "dark"
-                                dm.setThemeMode("dark")
-                                onThemeModeChange?.invoke("dark")
-                            },
-                            label = { Text("Dark") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-
-                // Language Selection Section
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        BadgeIcon(icon = Icons.Default.Language, bgColor = Color(0xFFE0F2FE), iconColor = Color(0xFF0284C7))
-                        Column {
-                            Text(stringResource(R.string.setting_language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.setting_language_desc), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = languageCode == "en",
-                            onClick = {
-                                languageCode = "en"
-                                dm.setLanguageCode("en")
-                                LocaleHelper.applyLanguage(context, "en")
-                                onLanguageChange?.invoke("en")
-                            },
-                            label = { Text("English") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = languageCode == "hi",
-                            onClick = {
-                                languageCode = "hi"
-                                dm.setLanguageCode("hi")
-                                LocaleHelper.applyLanguage(context, "hi")
-                                onLanguageChange?.invoke("hi")
-                            },
-                            label = { Text("हिंदी") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = languageCode == "pa",
-                            onClick = {
-                                languageCode = "pa"
-                                dm.setLanguageCode("pa")
-                                LocaleHelper.applyLanguage(context, "pa")
-                                onLanguageChange?.invoke("pa")
-                            },
-                            label = { Text("ਪੰਜਾਬੀ") },
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }
         }
 
-        // Category 3: About & Support
+        // 5. About & Support
         item {
-            CategoryCard(title = stringResource(R.string.category_about)) {
-                // Send Feedback Row
-                SettingsActionRow(
-                    icon = Icons.Default.Feedback,
-                    badgeBgColor = Color(0xFFF3E8FF),
-                    badgeIconColor = Color(0xFF9333EA),
+            SettingsSectionGroup(title = stringResource(R.string.category_about)) {
+                // Feedback
+                SettingActionRow(
+                    icon = Icons.Outlined.Feedback,
                     title = stringResource(R.string.setting_feedback),
                     subtitle = stringResource(R.string.setting_feedback_desc),
                     onClick = { showFeedbackDialog = true }
                 )
 
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
 
-                // Clinical Safety Disclaimer Row
-                SettingsActionRow(
+                // Disclaimer
+                SettingActionRow(
                     icon = Icons.Outlined.Shield,
-                    badgeBgColor = Color(0xFFFEF3C7),
-                    badgeIconColor = Color(0xFFD97706),
                     title = stringResource(R.string.setting_disclaimer),
                     subtitle = stringResource(R.string.setting_disclaimer_desc),
                     onClick = { showDisclaimerDialog = true }
                 )
 
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
 
-                // App Version Row
+                // App Version
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -444,18 +394,23 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    SettingItemLead(
+                        icon = Icons.Outlined.Info,
+                        title = stringResource(R.string.setting_version),
+                        subtitle = stringResource(R.string.version_text),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        color = cs.surfaceContainerHigh,
+                        shape = CircleShape
                     ) {
-                        BadgeIcon(icon = Icons.Default.Info, bgColor = Color(0xFFF1F5F9), iconColor = Color(0xFF475569))
-                        Column {
-                            Text(stringResource(R.string.setting_version), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.version_text), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        }
-                    }
-                    Surface(color = cs.surfaceVariant, shape = MaterialTheme.shapes.small) {
-                        Text("1.0.0", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        Text(
+                            text = "v1.0.0",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -467,7 +422,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDisclaimerDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            icon = { Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color(0xFFD97706)) },
+            icon = { Icon(Icons.Outlined.Shield, contentDescription = null, tint = cs.primary) },
             title = { Text("Clinical Safety Disclaimer") },
             text = {
                 Text(
@@ -488,7 +443,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showFeedbackDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            icon = { Icon(Icons.Default.Feedback, contentDescription = null, tint = cs.primary) },
+            icon = { Icon(Icons.Outlined.Feedback, contentDescription = null, tint = cs.primary) },
             title = { Text("Send Feedback") },
             text = {
                 Text(
@@ -521,7 +476,10 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun CategoryCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsSectionGroup(
+    title: String,
+    content: @Composable () -> Unit
+) {
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -531,39 +489,70 @@ private fun CategoryCard(title: String, content: @Composable ColumnScope.() -> U
             color = cs.primary,
             modifier = Modifier.padding(start = 4.dp)
         )
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = cs.surface),
-            shape = MaterialTheme.shapes.large,
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            content = content
-        )
+        SettingsSectionCard(content = content)
     }
 }
 
 @Composable
-private fun BadgeIcon(icon: ImageVector, bgColor: Color, iconColor: Color) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(bgColor),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconColor,
-            modifier = Modifier.size(20.dp)
-        )
-    }
+private fun SettingsSectionCard(
+    content: @Composable () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        content = { Column { content() } }
+    )
 }
 
 @Composable
-private fun SettingsActionRow(
+private fun SettingItemLead(
     icon: ImageVector,
-    badgeBgColor: Color,
-    badgeIconColor: Color,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(cs.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = cs.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingActionRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit
@@ -577,22 +566,17 @@ private fun SettingsActionRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        SettingItemLead(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
             modifier = Modifier.weight(1f)
-        ) {
-            BadgeIcon(icon = icon, bgColor = badgeBgColor, iconColor = badgeIconColor)
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-        }
+        )
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = cs.onSurfaceVariant,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
     }
 }

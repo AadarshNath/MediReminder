@@ -12,7 +12,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,10 +62,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Notifications
@@ -337,6 +356,21 @@ fun MedAssistApp(
         var showHomeFabMenu by remember { mutableStateOf(false) }
         var reminder by remember { mutableStateOf<Medicine?>(null) }
         var showCalendar by remember { mutableStateOf(false) }
+        var currentThemeMode by remember { mutableStateOf(dataManager.getThemeMode()) }
+        val isSystemDark = isSystemInDarkTheme()
+
+        fun cycleTheme() {
+            val activeMode = if (currentThemeMode == "system") {
+                if (isSystemDark) "dark" else "light"
+            } else {
+                currentThemeMode
+            }
+
+            val nextMode = if (activeMode == "dark") "light" else "dark"
+            currentThemeMode = nextMode
+            dataManager.setThemeMode(nextMode)
+            onThemeModeChange?.invoke(nextMode)
+        }
 
         LaunchedEffect(activeTargetUid, isCaregiver) {
             if (isCaregiver && activeTargetUid.isNotBlank()) {
@@ -460,7 +494,28 @@ fun MedAssistApp(
                     .padding(inner)
             ) {
                 if (tab == "Med Info" || tab == "AI Chat") {
-                    MedicineChatScreen(activeMedicines = medicines)
+                    MedicineChatScreen(
+                        activeMedicines = medicines,
+                        topBar = {
+                            TopBar(
+                                userProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
+                                isCaregiver = isCaregiver,
+                                activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                                themeMode = currentThemeMode,
+                                onThemeToggle = { cycleTheme() },
+                                onPatientSelectorClick = {
+                                    if (isCaregiver) {
+                                        showPatientSelectionDialog = true
+                                    } else {
+                                        val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
+                                        val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
+                                        try { context.startActivity(intent) } catch (_: Exception) {}
+                                    }
+                                },
+                                onAvatarClick = { tab = "Profile" },
+                            )
+                        }
+                    )
                 } else if (tab == "History") {
                     HistoryScreen(
                         medicines = medicines,
@@ -485,6 +540,8 @@ fun MedAssistApp(
                             userProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
                             isCaregiver = isCaregiver,
                             activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                            themeMode = currentThemeMode,
+                            onThemeToggle = { cycleTheme() },
                             onPatientSelectorClick = {
                                 if (isCaregiver) {
                                     showPatientSelectionDialog = true
@@ -530,6 +587,8 @@ fun MedAssistApp(
                             userProfile = userProfile,
                             isCaregiver = isCaregiver,
                             activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                            themeMode = currentThemeMode,
+                            onThemeToggle = { cycleTheme() },
                             onPatientSelectorClick = {
                                 if (isCaregiver) {
                                     showPatientSelectionDialog = true
@@ -774,11 +833,17 @@ private fun TopBar(
     userProfile: UserProfile,
     isCaregiver: Boolean = false,
     activePatientName: String = "",
+    themeMode: String = "light",
+    onThemeToggle: () -> Unit = {},
     onPatientSelectorClick: () -> Unit,
     onAvatarClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val greeting = getGreetingMessage()
+    val isSystemDark = isSystemInDarkTheme()
+
+    val isDark = if (themeMode == "system") isSystemDark else themeMode == "dark"
+
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -787,7 +852,7 @@ private fun TopBar(
         Column {
             Text(greeting, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Hi, ${userProfile.firstName}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Text(userProfile.firstName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
                 Surface(
                     color = if (isCaregiver) cs.secondaryContainer else cs.primaryContainer,
                     shape = MaterialTheme.shapes.extraSmall
@@ -817,6 +882,31 @@ private fun TopBar(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Circular Dynamic Theme Button with Animated Icon (Light <-> Dark)
+            FilledTonalIconButton(
+                onClick = onThemeToggle,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = cs.surfaceContainerHigh,
+                    contentColor = cs.onSurface,
+                ),
+            ) {
+                AnimatedContent(
+                    targetState = isDark,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.4f)).togetherWith(
+                            fadeOut(animationSpec = tween(220)) + scaleOut(targetScale = 0.4f)
+                        )
+                    },
+                    label = "theme_icon_anim"
+                ) { dark ->
+                    Icon(
+                        imageVector = if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = if (dark) "Switch to Light Theme" else "Switch to Dark Theme"
+                    )
+                }
+            }
+
+            // Emergency Contact / Patient Selector Button
             FilledTonalIconButton(
                 onClick = onPatientSelectorClick,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
