@@ -2,7 +2,6 @@ package com.medassist
 
 import android.content.Context
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.io.File
 
 data class AccountData(

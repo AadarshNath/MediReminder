@@ -2,7 +2,6 @@ package com.medassist
 
 import android.app.KeyguardManager
 import android.app.NotificationManager
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
