@@ -16,21 +16,21 @@ import com.medassist.ui.theme.PillTeal
 import com.medassist.ui.theme.PillTealPale
 
 data class MedicineDto(
-    val id: Int,
-    val name: String,
-    val formLabel: String,
-    val reason: String,
-    val frequencyType: String,
-    val daysOfWeek: List<String>,
-    val interval: Int,
-    val unitLabel: String,
-    val startDate: String,
-    val time24: String,
-    val quantity: Int,
-    val stock: Int,
-    val refillAt: Int,
-    val colorArgb: Int,
-    val paleArgb: Int,
+    val id: Int = 0,
+    val name: String = "",
+    val formLabel: String = "",
+    val reason: String = "",
+    val frequencyType: String = "",
+    val daysOfWeek: List<String> = emptyList(),
+    val interval: Int = 1,
+    val unitLabel: String = "",
+    val startDate: String = "",
+    val time24: String = "",
+    val quantity: Int = 1,
+    val stock: Int = 0,
+    val refillAt: Int = 0,
+    val colorArgb: Int = 0,
+    val paleArgb: Int = 0,
     val strength: String = "500 mg",
     val mealInstruction: String = "With food",
     val takenDates: List<String> = emptyList(),
@@ -233,11 +233,13 @@ class DataManager(context: Context) {
         }
     }
 
-    fun saveUserProfile(profile: UserProfile, uid: String = getCurrentUid()) {
+    fun saveUserProfile(profile: UserProfile, uid: String = getCurrentUid(), syncToCloud: Boolean = true) {
         val targetUid = uid.ifBlank { getCurrentUid() }
         val json = gson.toJson(profile)
         prefs.edit().putString("user_profile_$targetUid", json).apply()
-        FirestoreSyncManager.syncProfile(targetUid, profile)
+        if (syncToCloud) {
+            FirestoreSyncManager.syncProfile(targetUid, profile)
+        }
     }
 
     fun loadMedicines(uid: String = getCurrentUid()): List<Medicine> {
@@ -252,12 +254,19 @@ class DataManager(context: Context) {
         }
     }
 
-    fun saveMedicines(medicines: List<Medicine>, uid: String = getCurrentUid()) {
+    fun saveMedicines(medicines: List<Medicine>, uid: String = getCurrentUid(), syncToCloud: Boolean = true) {
         val targetUid = uid.ifBlank { getCurrentUid() }
         val dtos = medicines.map { it.toDto() }
         val json = gson.toJson(dtos)
         prefs.edit().putString("medicines_list_$targetUid", json).apply()
-        FirestoreSyncManager.syncMedicines(targetUid, medicines)
+        if (syncToCloud) {
+            FirestoreSyncManager.syncMedicines(targetUid, medicines)
+        }
+    }
+
+    fun deleteMedicine(id: Int, uid: String = getCurrentUid()) {
+        val targetUid = uid.ifBlank { getCurrentUid() }
+        FirestoreSyncManager.deleteMedicine(targetUid, id)
     }
 
     fun loadNextId(uid: String = getCurrentUid()): Int {

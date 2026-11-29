@@ -190,10 +190,38 @@ class MainActivity : ComponentActivity() {
         setContent {
             var appThemeMode by remember { mutableStateOf(dataManager.getThemeMode()) }
             var currentUser by remember { mutableStateOf(AuthManager.getCurrentUser()) }
-            var needsProfileSetup by remember {
-                mutableStateOf(
-                    currentUser != null && !dataManager.isProfileSetup(currentUser!!.uid)
-                )
+            var isCheckingProfile by remember { mutableStateOf(false) }
+            var needsProfileSetup by remember { mutableStateOf(false) }
+            var pendingChosenRole by remember { mutableStateOf(UserRole.PATIENT) }
+
+            LaunchedEffect(currentUser) {
+                val user = currentUser
+                if (user != null) {
+                    val uid = user.uid
+                    if (dataManager.isProfileSetup(uid)) {
+                        needsProfileSetup = false
+                        isCheckingProfile = false
+                    } else {
+                        isCheckingProfile = true
+                        FirestoreSyncManager.fetchProfile(uid) { remoteProfile ->
+                            if (remoteProfile != null) {
+                                dataManager.saveUserProfile(remoteProfile, uid, syncToCloud = false)
+                                dataManager.markProfileSetup(uid)
+                                FirestoreSyncManager.fetchMedicines(uid) { remoteMeds ->
+                                    dataManager.saveMedicines(remoteMeds, uid, syncToCloud = false)
+                                    needsProfileSetup = false
+                                    isCheckingProfile = false
+                                }
+                            } else {
+                                needsProfileSetup = true
+                                isCheckingProfile = false
+                            }
+                        }
+                    }
+                } else {
+                    isCheckingProfile = false
+                    needsProfileSetup = false
+                }
             }
 
             MedAssistTheme(themeMode = appThemeMode) {
@@ -207,22 +235,18 @@ class MainActivity : ComponentActivity() {
                 } else if (currentUser == null) {
                     LoginScreen(
                         onLoginSuccess = { chosenRole ->
+                            pendingChosenRole = chosenRole
                             currentUser = AuthManager.getCurrentUser()
-                            if (currentUser != null) {
-                                val uid = currentUser!!.uid
-                                val existingProfile = dataManager.loadUserProfile(uid)
-                                dataManager.saveUserProfile(existingProfile.copy(role = chosenRole), uid)
-                                needsProfileSetup = !dataManager.isProfileSetup(uid)
-                            }
                         }
                     )
+                } else if (isCheckingProfile) {
+                    ProfileLoadingScreen()
                 } else if (needsProfileSetup) {
                     val uid = currentUser?.uid ?: ""
-                    val currentProfile = dataManager.loadUserProfile(uid)
                     ProfileSetupScreen(
-                        initialRole = currentProfile.role,
+                        initialRole = pendingChosenRole,
                         onProfileCompleted = { profile ->
-                            dataManager.saveUserProfile(profile, uid)
+                            dataManager.saveUserProfile(profile, uid, syncToCloud = true)
                             if (uid.isNotBlank()) dataManager.markProfileSetup(uid)
                             needsProfileSetup = false
                         },
@@ -230,6 +254,7 @@ class MainActivity : ComponentActivity() {
                             AuthManager.signOut()
                             currentUser = null
                             needsProfileSetup = false
+                            isCheckingProfile = false
                         }
                     )
                 } else {
@@ -239,9 +264,37 @@ class MainActivity : ComponentActivity() {
                         onSignOut = {
                             currentUser = null
                             needsProfileSetup = false
+                            isCheckingProfile = false
                         }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileLoadingScreen() {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Syncing profile data...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
         }
     }
@@ -430,7 +483,7 @@ fun MedAssistApp(
             val i = medicines.indexOfFirst { it.id == med.id }
             if (i >= 0) medicines[i] = med else medicines.add(med)
             persistMedicines()
-            dataManager.saveNextId(nextId, currentUid)
+            dataManager.saveNextId(nextId, activeTargetUid)
             AlarmScheduler.scheduleNextAlarm(context, med)
         }
 
@@ -441,12 +494,13 @@ fun MedAssistApp(
                 AlarmScheduler.scheduleNextAlarm(context, med)
             }
             persistMedicines()
-            dataManager.saveNextId(nextId, currentUid)
+            dataManager.saveNextId(nextId, activeTargetUid)
         }
 
         fun delete(id: Int) {
             medicines.removeAll { it.id == id }
             persistMedicines()
+            dataManager.deleteMedicine(id, activeTargetUid)
             AlarmScheduler.cancelAlarm(context, id)
         }
 
