@@ -268,36 +268,32 @@ fun MedicineFormScreen(
         }
     }
 
+    var scanErrorMessage by remember { mutableStateOf("No prescribed medicines were detected. Please scan a doctor's prescription.") }
+
     fun processOcrUri(uri: Uri) {
         isScanning = true
         scope.launch {
             try {
-                val parsedInfo = OcrTextRecognizer.recognizeTextFromUri(context, uri)
+                val classificationResult = OcrTextRecognizer.recognizeTextFromUri(context, uri)
                 isScanning = false
-                if (parsedInfo != null && parsedInfo.isValidPrescription) {
-                    if (parsedInfo.candidates.size > 1) {
-                        scannedCandidates = parsedInfo.candidates
-                        selectedCandidateIndices = parsedInfo.candidates.indices.toSet()
+
+                if (classificationResult != null && classificationResult.isPrescription && classificationResult.medications.isNotEmpty()) {
+                    if (classificationResult.medications.size > 1) {
+                        scannedCandidates = classificationResult.medications
+                        selectedCandidateIndices = classificationResult.medications.indices.toSet()
                         showCandidateSelectionDialog = true
-                    } else if (parsedInfo.candidates.size == 1) {
-                        selectCandidate(parsedInfo.candidates.first())
-                    } else if (parsedInfo.name.isNotEmpty()) {
-                        form = form.copy(
-                            name = parsedInfo.name,
-                            form = parsedInfo.form,
-                            reason = parsedInfo.instructions.ifEmpty { form.reason },
-                            quantity = parsedInfo.quantity,
-                        )
-                        quantityStr = parsedInfo.quantity.toString()
-                        nameError = false
-                    } else {
-                        showScanWarningDialog = true
+                    } else if (classificationResult.medications.size == 1) {
+                        selectCandidate(classificationResult.medications.first())
                     }
                 } else {
+                    scanErrorMessage = classificationResult?.userDisplayMessage?.ifEmpty {
+                        "This image does not appear to be a medical prescription. Please upload a valid doctor's prescription."
+                    } ?: "No prescribed medicines were detected. Please scan a doctor's prescription."
                     showScanWarningDialog = true
                 }
             } catch (e: Exception) {
                 isScanning = false
+                scanErrorMessage = "We could not verify this image as a prescription. Please upload a clearer image or enter medicine information manually."
                 showScanWarningDialog = true
             }
         }
@@ -1071,27 +1067,35 @@ fun MedicineFormScreen(
             },
             title = {
                 Text(
-                    "Scan Not Completed",
+                    "Prescription Scan Notice",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    "The scanned document does not appear to be a valid doctor's prescription or medicine label. Please scan the correct prescription.",
+                    scanErrorMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = { showScanWarningDialog = false },
+                    onClick = {
+                        showScanWarningDialog = false
+                        showScanOptionDialog = true
+                    },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Text("OK")
+                    Text("Try Again")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScanWarningDialog = false }) {
+                    Text("Enter Manually")
                 }
             }
         )
