@@ -206,4 +206,115 @@ object FirestoreSyncManager {
             Log.w("FirestoreSyncManager", "Exception listening to patient medicines: ${e.localizedMessage}")
         }
     }
+
+    // 7. Query Patient User Profile by Unique Linking Code (6-digit or legacy format)
+    fun fetchPatientByCode(code: String, onResult: (LinkedPatient?) -> Unit) {
+        val rawInput = code.trim().uppercase().replace(" ", "")
+        val queryDigits = rawInput.filter { it.isDigit() }
+
+        if (rawInput.isBlank()) {
+            onResult(null)
+            return
+        }
+        val firestore = db
+        if (firestore == null) {
+            onResult(null)
+            return
+        }
+
+        try {
+            // Attempt 1: Direct query by 6-digit code or raw input
+            val targetCode = if (queryDigits.length == 6) queryDigits else rawInput
+            val legacyCode = if (queryDigits.length == 6) "MED-$queryDigits" else rawInput
+
+            firestore.collection("users")
+                .whereEqualTo("linkingCode", targetCode)
+                .get()
+                .addOnSuccessListener { snapshot ->
+                    if (snapshot != null && !snapshot.isEmpty) {
+                        val doc = snapshot.documents.first()
+                        onResult(parseLinkedPatientFromDoc(doc, targetCode))
+                    } else {
+                        // Attempt 2: Query by legacy "MED-XXXXXX" format
+                        firestore.collection("users")
+                            .whereEqualTo("linkingCode", legacyCode)
+                            .get()
+                            .addOnSuccessListener { snapshot2 ->
+                                if (snapshot2 != null && !snapshot2.isEmpty) {
+                                    val doc = snapshot2.documents.first()
+                                    onResult(parseLinkedPatientFromDoc(doc, legacyCode))
+                                } else {
+                                    // Attempt 3: Client-side fallback search across all user documents
+                                    fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
+                                }
+                            }
+                            .addOnFailureListener {
+                                fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
+                            }
+                    }
+                }
+                .addOnFailureListener {
+                    fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
+                }
+        } catch (e: Exception) {
+            Log.w("FirestoreSyncManager", "Exception during patient lookup: ${e.localizedMessage}")
+            onResult(null)
+        }
+    }
+
+    private fun fallbackSearchAllUsers(
+        firestore: FirebaseFirestore,
+        queryDigits: String,
+        rawInput: String,
+        onResult: (LinkedPatient?) -> Unit
+    ) {
+        firestore.collection("users").get()
+            .addOnSuccessListener { snapshot ->
+                if (snapshot != null && !snapshot.isEmpty) {
+                    val matchedDoc = snapshot.documents.firstOrNull { doc ->
+                        val docRaw = (doc.get("linkingCode")?.toString() ?: doc.get("shareCode")?.toString() ?: "").trim().uppercase().replace(" ", "")
+                        val docDigits = docRaw.filter { it.isDigit() }
+
+                        (queryDigits.length == 6 && docDigits == queryDigits) ||
+                        docRaw == rawInput ||
+                        docRaw == "MED-$queryDigits" ||
+                        doc.id.equals(rawInput, ignoreCase = true)
+                    }
+                    if (matchedDoc != null) {
+                        onResult(parseLinkedPatientFromDoc(matchedDoc, if (queryDigits.length == 6) queryDigits else rawInput))
+                    } else {
+                        onResult(null)
+                    }
+                } else {
+                    onResult(null)
+                }
+            }
+            .addOnFailureListener { e ->
+                Log.w("FirestoreSyncManager", "Fallback query failed: ${e.localizedMessage}")
+                onResult(null)
+            }
+    }
+
+    private fun parseLinkedPatientFromDoc(
+        doc: com.google.firebase.firestore.DocumentSnapshot,
+        fallbackCode: String
+    ): LinkedPatient {
+        val uid = doc.id
+        val firstName = doc.getString("firstName") ?: ""
+        val lastName = doc.getString("lastName") ?: ""
+        val fullName = "$firstName $lastName".trim().ifEmpty { "Patient ($fallbackCode)" }
+        val age = (doc.get("age") as? Number)?.toInt() ?: 25
+        val gender = doc.getString("gender") ?: "Other"
+        val medicalConditions = doc.getString("medicalConditions") ?: "None"
+        val linkingCode = doc.getString("linkingCode") ?: fallbackCode
+
+        return LinkedPatient(
+            patientUid = uid,
+            name = fullName,
+            age = age,
+            gender = gender,
+            shareCode = linkingCode,
+            medicalNotes = medicalConditions.ifBlank { "None" }
+        )
+    }
 }

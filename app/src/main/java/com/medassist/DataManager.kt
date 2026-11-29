@@ -116,56 +116,7 @@ class DataManager(context: Context) {
 
     fun getCaregiverLinkedPatients(caregiverUid: String = getCurrentUid()): List<LinkedPatient> {
         val targetUid = caregiverUid.ifBlank { getCurrentUid() }
-        val json = prefs.getString("caregiver_patients_$targetUid", null)
-        if (json == null) {
-            val initialList = listOf(
-                LinkedPatient("patient_satyam_101", "Satyam Nath", 33, "Male", "MED-347087", "Vitamin Deficiency"),
-                LinkedPatient("patient_maya_102", "Maya Baker", 68, "Female", "MED-849201", "Hypertension & Joint Pain"),
-                LinkedPatient("patient_ramesh_103", "Ramesh Kumar", 72, "Male", "MED-512938", "Type 2 Diabetes")
-            )
-            // Seed initial sample medicines for Satyam, Maya and Ramesh if empty
-            if (loadMedicines("patient_satyam_101").isEmpty()) {
-                val seedSatyam = listOf(
-                    Medicine(
-                        id = 201, name = "Sinarest 2", form = MedForm.Pill, reason = "1 pill · Daily: 1-0-1 Days; After Meal",
-                        frequency = Frequency(type = FrequencyType.Everyday), startDate = getTodayIsoDate(), time24 = "16:51",
-                        quantity = 1, stock = 28, refillAt = 5, color = PillBlue, pale = PillBluePale, strength = "100 mg", mealInstruction = "After food"
-                    )
-                )
-                saveMedicines(seedSatyam, "patient_satyam_101")
-                saveUserProfile(UserProfile(firstName = "Satyam", lastName = "Nath", age = 33, gender = "Male", medicalConditions = "Vitamin Deficiency", role = UserRole.PATIENT, linkingCode = "MED-347087"), "patient_satyam_101")
-            }
-            if (loadMedicines("patient_maya_102").isEmpty()) {
-                val seedMaya = listOf(
-                    Medicine(
-                        id = 301, name = "Metformin 500mg", form = MedForm.Pill, reason = "1 tablet after breakfast",
-                        frequency = Frequency(type = FrequencyType.Everyday), startDate = getTodayIsoDate(), time24 = "08:00",
-                        quantity = 1, stock = 20, refillAt = 5, color = PillOrange, pale = PillOrangePale, strength = "500 mg", mealInstruction = "After food"
-                    ),
-                    Medicine(
-                        id = 302, name = "Amlodipine 5mg", form = MedForm.Pill, reason = "1 tablet at bedtime",
-                        frequency = Frequency(type = FrequencyType.Everyday), startDate = getTodayIsoDate(), time24 = "21:00",
-                        quantity = 1, stock = 15, refillAt = 3, color = PillPurple, pale = PillPurplePale, strength = "5 mg", mealInstruction = "After food"
-                    )
-                )
-                saveMedicines(seedMaya, "patient_maya_102")
-                saveUserProfile(UserProfile(firstName = "Maya", lastName = "Baker", age = 68, gender = "Female", medicalConditions = "Hypertension", role = UserRole.PATIENT, linkingCode = "MED-849201"), "patient_maya_102")
-            }
-            if (loadMedicines("patient_ramesh_103").isEmpty()) {
-                val seedRamesh = listOf(
-                    Medicine(
-                        id = 401, name = "Dolo 650mg", form = MedForm.Pill, reason = "1 tablet twice daily",
-                        frequency = Frequency(type = FrequencyType.Everyday), startDate = getTodayIsoDate(), time24 = "12:00",
-                        quantity = 1, stock = 10, refillAt = 4, color = PillTeal, pale = PillTealPale, strength = "650 mg", mealInstruction = "After food"
-                    )
-                )
-                saveMedicines(seedRamesh, "patient_ramesh_103")
-                saveUserProfile(UserProfile(firstName = "Ramesh", lastName = "Kumar", age = 72, gender = "Male", medicalConditions = "Diabetes", role = UserRole.PATIENT, linkingCode = "MED-512938"), "patient_ramesh_103")
-            }
-
-            saveCaregiverLinkedPatients(initialList, targetUid)
-            return initialList
-        }
+        val json = prefs.getString("caregiver_patients_$targetUid", null) ?: return emptyList()
         return try {
             val type = object : TypeToken<List<LinkedPatient>>() {}.type
             gson.fromJson(json, type) ?: emptyList()
@@ -180,65 +131,60 @@ class DataManager(context: Context) {
         prefs.edit().putString("caregiver_patients_$targetUid", json).apply()
     }
 
-    fun addLinkedPatientByCode(code: String, caregiverUid: String = getCurrentUid()): LinkedPatient {
-        val cleanCode = code.trim().uppercase()
-        val patients = getCaregiverLinkedPatients(caregiverUid).toMutableList()
+    fun addLinkedPatient(patient: LinkedPatient, caregiverUid: String = getCurrentUid()): LinkedPatient {
+        val targetUid = caregiverUid.ifBlank { getCurrentUid() }
+        val patients = getCaregiverLinkedPatients(targetUid).toMutableList()
+        patients.removeAll { it.patientUid == patient.patientUid || it.shareCode.equals(patient.shareCode, ignoreCase = true) }
+        patients.add(0, patient)
+        saveCaregiverLinkedPatients(patients, targetUid)
+        return patient
+    }
 
-        val existing = patients.firstOrNull { it.shareCode.equals(cleanCode, ignoreCase = true) }
-        if (existing != null) return existing
-
-        val newUid = "patient_linked_" + (1000..9999).random()
-        val newPatient = LinkedPatient(
-            patientUid = newUid,
-            name = "Patient ($cleanCode)",
-            age = 60,
-            gender = "Other",
-            shareCode = cleanCode,
-            medicalNotes = "Linked via code $cleanCode"
-        )
-        patients.add(newPatient)
-        saveCaregiverLinkedPatients(patients, caregiverUid)
-
-        val sampleMed = listOf(
-            Medicine(
-                id = (500..999).random(),
-                name = "Prescription Med ($cleanCode)",
-                form = MedForm.Pill,
-                reason = "1 tablet daily",
-                frequency = Frequency(type = FrequencyType.Everyday),
-                startDate = getTodayIsoDate(),
-                time24 = "09:00",
-                quantity = 1,
-                stock = 30,
-                refillAt = 5,
-                color = PillBlue,
-                pale = PillBluePale,
-                strength = "500 mg",
-                mealInstruction = "After food"
-            )
-        )
-        saveMedicines(sampleMed, newUid)
-        saveUserProfile(UserProfile(firstName = "Patient", lastName = "($cleanCode)", role = UserRole.PATIENT, linkingCode = cleanCode), newUid)
-
-        return newPatient
+    fun removeLinkedPatient(patientUid: String, caregiverUid: String = getCurrentUid()) {
+        val targetUid = caregiverUid.ifBlank { getCurrentUid() }
+        val patients = getCaregiverLinkedPatients(targetUid).toMutableList()
+        patients.removeAll { it.patientUid == patientUid }
+        saveCaregiverLinkedPatients(patients, targetUid)
     }
 
     fun loadUserProfile(uid: String = getCurrentUid()): UserProfile {
         val targetUid = uid.ifBlank { getCurrentUid() }
-        val json = prefs.getString("user_profile_$targetUid", null) ?: return UserProfile()
-        return try {
-            gson.fromJson(json, UserProfile::class.java) ?: UserProfile()
-        } catch (e: Exception) {
+        val json = prefs.getString("user_profile_$targetUid", null)
+        val loadedProfile = if (json != null) {
+            try {
+                gson.fromJson(json, UserProfile::class.java) ?: UserProfile()
+            } catch (e: Exception) {
+                UserProfile()
+            }
+        } else {
             UserProfile()
         }
+
+        if (loadedProfile.linkingCode.isBlank() && !targetUid.startsWith("default")) {
+            val generatedCode = (100000..999999).random().toString()
+            val fixedProfile = loadedProfile.copy(linkingCode = generatedCode)
+            saveUserProfile(fixedProfile, targetUid, syncToCloud = true)
+            return fixedProfile
+        }
+
+        return loadedProfile
     }
 
     fun saveUserProfile(profile: UserProfile, uid: String = getCurrentUid(), syncToCloud: Boolean = true) {
         val targetUid = uid.ifBlank { getCurrentUid() }
-        val json = gson.toJson(profile)
+        val codeToUse = profile.linkingCode.ifBlank {
+            if (!targetUid.startsWith("default")) (100000..999999).random().toString() else ""
+        }
+        val finalProfile = if (profile.linkingCode != codeToUse) {
+            profile.copy(linkingCode = codeToUse)
+        } else {
+            profile
+        }
+
+        val json = gson.toJson(finalProfile)
         prefs.edit().putString("user_profile_$targetUid", json).apply()
         if (syncToCloud) {
-            FirestoreSyncManager.syncProfile(targetUid, profile)
+            FirestoreSyncManager.syncProfile(targetUid, finalProfile)
         }
     }
 

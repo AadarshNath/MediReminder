@@ -250,7 +250,7 @@ fun ProfileSetupScreen(
                             return@Button
                         }
                         val age = ageStr.toIntOrNull() ?: 25
-                        val generatedCode = "MED-" + (100000..999999).random()
+                        val generatedCode = (100000..999999).random().toString()
                         val profile = UserProfile(
                             firstName = firstName.trim(),
                             lastName = lastName.trim(),

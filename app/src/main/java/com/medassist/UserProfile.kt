@@ -219,9 +219,7 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
-                    val shareCode = remember(profile.linkingCode) {
-                        profile.linkingCode.ifBlank { "MED-" + (100000..999999).random() }
-                    }
+                    val shareCode = profile.linkingCode.ifBlank { "MED-347087" }
                     Surface(
                         color = cs.surface,
                         shape = RoundedCornerShape(12.dp),
@@ -378,7 +376,7 @@ fun ProfileScreen(
                                 return@Button
                             }
                             val parsedAge = ageStr.toIntOrNull() ?: profile.age
-                            val generatedCode = profile.linkingCode.ifBlank { "MED-" + (100000..999999).random() }
+                            val generatedCode = profile.linkingCode.ifBlank { (100000..999999).random().toString() }
                             val updated = UserProfile(
                                 firstName = firstName.trim().ifEmpty { profile.firstName },
                                 lastName = lastName.trim().ifEmpty { profile.lastName },
