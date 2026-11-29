@@ -170,7 +170,7 @@ class DataManager(context: Context) {
 
         val json = gson.toJson(finalProfile)
         prefs.edit().putString("user_profile_$targetUid", json).apply()
-        if (syncToCloud && finalProfile.firstName.isNotBlank()) {
+        if (syncToCloud) {
             FirestoreSyncManager.syncProfile(targetUid, finalProfile)
         }
     }

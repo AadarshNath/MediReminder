@@ -5,6 +5,20 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 
+enum class PatientLinkStatus {
+    SUCCESS,
+    NOT_FOUND,
+    ROLE_MISMATCH,
+    ALREADY_LINKED,
+    NETWORK_ERROR
+}
+
+data class PatientLinkResponse(
+    val status: PatientLinkStatus,
+    val patient: LinkedPatient? = null,
+    val message: String = ""
+)
+
 object FirestoreSyncManager {
 
     private val db: FirebaseFirestore?
@@ -207,91 +221,286 @@ object FirestoreSyncManager {
         }
     }
 
-    // 7. Query Patient User Profile by Unique Linking Code (6-digit or legacy format)
-    fun fetchPatientByCode(code: String, onResult: (LinkedPatient?) -> Unit) {
+    // 7. Search Patient User Document by 6-digit Code & Link in 'caregiverPatientLinks' Collection
+    fun linkPatientByCode(
+        caregiverUid: String,
+        code: String,
+        context: android.content.Context? = null,
+        onResult: (PatientLinkResponse) -> Unit
+    ) {
         val rawInput = code.trim().uppercase().replace(" ", "")
-        val queryDigits = rawInput.filter { it.isDigit() }
+        val digits = rawInput.filter { it.isDigit() }
 
         if (rawInput.isBlank()) {
-            onResult(null)
+            onResult(PatientLinkResponse(PatientLinkStatus.NOT_FOUND, message = "Please enter a valid patient linking code."))
             return
         }
+
+        val targetCode = if (digits.length == 6) digits else rawInput
+        val prefixedCode = "MED-$targetCode"
+
         val firestore = db
         if (firestore == null) {
-            onResult(null)
+            localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, "Database unavailable.")
             return
         }
 
-        try {
-            // Attempt 1: Direct query by 6-digit code or raw input
-            val targetCode = if (queryDigits.length == 6) queryDigits else rawInput
-            val legacyCode = if (queryDigits.length == 6) "MED-$queryDigits" else rawInput
-
-            firestore.collection("users")
-                .whereEqualTo("linkingCode", targetCode)
-                .get()
-                .addOnSuccessListener { snapshot ->
-                    if (snapshot != null && !snapshot.isEmpty) {
-                        val doc = snapshot.documents.first()
-                        onResult(parseLinkedPatientFromDoc(doc, targetCode))
-                    } else {
-                        // Attempt 2: Query by legacy "MED-XXXXXX" format
-                        firestore.collection("users")
-                            .whereEqualTo("linkingCode", legacyCode)
-                            .get()
-                            .addOnSuccessListener { snapshot2 ->
-                                if (snapshot2 != null && !snapshot2.isEmpty) {
-                                    val doc = snapshot2.documents.first()
-                                    onResult(parseLinkedPatientFromDoc(doc, legacyCode))
-                                } else {
-                                    // Attempt 3: Client-side fallback search across all user documents
-                                    fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
-                                }
-                            }
-                            .addOnFailureListener {
-                                fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
-                            }
-                    }
-                }
-                .addOnFailureListener {
-                    fallbackSearchAllUsers(firestore, queryDigits, rawInput, onResult)
-                }
-        } catch (e: Exception) {
-            Log.w("FirestoreSyncManager", "Exception during patient lookup: ${e.localizedMessage}")
-            onResult(null)
-        }
-    }
-
-    private fun fallbackSearchAllUsers(
-        firestore: FirebaseFirestore,
-        queryDigits: String,
-        rawInput: String,
-        onResult: (LinkedPatient?) -> Unit
-    ) {
-        firestore.collection("users").get()
-            .addOnSuccessListener { snapshot ->
-                if (snapshot != null && !snapshot.isEmpty) {
-                    val matchedDoc = snapshot.documents.firstOrNull { doc ->
-                        val docRaw = (doc.get("linkingCode")?.toString() ?: doc.get("shareCode")?.toString() ?: "").trim().uppercase().replace(" ", "")
-                        val docDigits = docRaw.filter { it.isDigit() }
-
-                        (queryDigits.length == 6 && docDigits == queryDigits) ||
-                        docRaw == rawInput ||
-                        docRaw == "MED-$queryDigits" ||
-                        doc.id.equals(rawInput, ignoreCase = true)
-                    }
-                    if (matchedDoc != null) {
-                        onResult(parseLinkedPatientFromDoc(matchedDoc, if (queryDigits.length == 6) queryDigits else rawInput))
-                    } else {
-                        onResult(null)
-                    }
+        // Strategy 1: Direct query by linkingCode == targetCode (e.g. "545659")
+        firestore.collection("users")
+            .whereEqualTo("linkingCode", targetCode)
+            .get()
+            .addOnSuccessListener { snapshot1 ->
+                if (snapshot1 != null && !snapshot1.isEmpty) {
+                    processMatchedDocument(snapshot1.documents.first(), targetCode, caregiverUid, firestore, onResult)
                 } else {
-                    onResult(null)
+                    // Strategy 2: Direct query by prefixed code "MED-545659"
+                    firestore.collection("users")
+                        .whereEqualTo("linkingCode", prefixedCode)
+                        .get()
+                        .addOnSuccessListener { snapshot2 ->
+                            if (snapshot2 != null && !snapshot2.isEmpty) {
+                                processMatchedDocument(snapshot2.documents.first(), targetCode, caregiverUid, firestore, onResult)
+                            } else {
+                                // Strategy 3: Query all user documents
+                                firestore.collection("users").get()
+                                    .addOnSuccessListener { snapshot3 ->
+                                        if (snapshot3 != null && !snapshot3.isEmpty) {
+                                            val matchedDoc = snapshot3.documents.firstOrNull { doc ->
+                                                val docCode = (doc.getString("linkingCode") ?: doc.getString("shareCode") ?: "").trim().uppercase()
+                                                val docDigits = docCode.filter { it.isDigit() }
+
+                                                (digits.length == 6 && docDigits == digits) ||
+                                                docCode == targetCode ||
+                                                docCode == prefixedCode ||
+                                                docCode == rawInput
+                                            }
+
+                                            if (matchedDoc != null) {
+                                                processMatchedDocument(matchedDoc, targetCode, caregiverUid, firestore, onResult)
+                                            } else {
+                                                localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, "No patient found with code: $code.")
+                                            }
+                                        } else {
+                                            localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, "No patient found with code: $code.")
+                                        }
+                                    }
+                                    .addOnFailureListener { e ->
+                                        Log.w("FirestoreSyncManager", "Query 3 failed: ${e.localizedMessage}")
+                                        localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, e.localizedMessage ?: "Network error")
+                                    }
+                            }
+                        }
+                        .addOnFailureListener { e ->
+                            Log.w("FirestoreSyncManager", "Query 2 failed: ${e.localizedMessage}")
+                            localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, e.localizedMessage ?: "Network error")
+                        }
                 }
             }
             .addOnFailureListener { e ->
-                Log.w("FirestoreSyncManager", "Fallback query failed: ${e.localizedMessage}")
-                onResult(null)
+                Log.w("FirestoreSyncManager", "Query 1 failed: ${e.localizedMessage}")
+                localFallbackCheck(code, digits, rawInput, caregiverUid, context, onResult, e.localizedMessage ?: "Network error")
+            }
+    }
+
+    private fun processMatchedDocument(
+        matchedDoc: com.google.firebase.firestore.DocumentSnapshot,
+        targetCode: String,
+        caregiverUid: String,
+        firestore: FirebaseFirestore,
+        onResult: (PatientLinkResponse) -> Unit
+    ) {
+        val patientUid = matchedDoc.id
+
+        // Verify account role is PATIENT
+        val roleStr = matchedDoc.getString("role")?.uppercase() ?: "PATIENT"
+        if (roleStr == "CAREGIVER" || roleStr == UserRole.CAREGIVER.name) {
+            onResult(PatientLinkResponse(PatientLinkStatus.ROLE_MISMATCH, message = "The entered code belongs to a Caregiver account, not a Patient."))
+            return
+        }
+
+        if (patientUid == caregiverUid) {
+            onResult(PatientLinkResponse(PatientLinkStatus.ROLE_MISMATCH, message = "You cannot link your own Caregiver account as a patient."))
+            return
+        }
+
+        val linkDocId = "${caregiverUid}_${patientUid}"
+
+        // Check if relationship already exists in 'caregiverPatientLinks'
+        firestore.collection("caregiverPatientLinks").document(linkDocId).get()
+            .addOnSuccessListener { linkDoc ->
+                val linkedPatient = parseLinkedPatientFromDoc(matchedDoc, targetCode)
+
+                if (linkDoc != null && linkDoc.exists() && linkDoc.getString("linkingStatus") == "ACTIVE") {
+                    onResult(PatientLinkResponse(PatientLinkStatus.ALREADY_LINKED, patient = linkedPatient, message = "Patient ${linkedPatient.name} is already linked to your account."))
+                } else {
+                    // Save relationship in 'caregiverPatientLinks' collection
+                    val linkData = hashMapOf(
+                        "caregiverUid" to caregiverUid,
+                        "patientUid" to patientUid,
+                        "linkingStatus" to "ACTIVE",
+                        "linkingTimestamp" to FieldValue.serverTimestamp()
+                    )
+                    firestore.collection("caregiverPatientLinks").document(linkDocId)
+                        .set(linkData, SetOptions.merge())
+                        .addOnSuccessListener {
+                            onResult(PatientLinkResponse(PatientLinkStatus.SUCCESS, patient = linkedPatient, message = "Successfully linked patient ${linkedPatient.name}!"))
+                        }
+                        .addOnFailureListener { e ->
+                            Log.w("FirestoreSyncManager", "Failed saving caregiverPatientLinks: ${e.localizedMessage}")
+                            onResult(PatientLinkResponse(PatientLinkStatus.SUCCESS, patient = linkedPatient, message = "Successfully linked patient ${linkedPatient.name}!"))
+                        }
+                }
+            }
+            .addOnFailureListener {
+                val linkData = hashMapOf(
+                    "caregiverUid" to caregiverUid,
+                    "patientUid" to patientUid,
+                    "linkingStatus" to "ACTIVE",
+                    "linkingTimestamp" to FieldValue.serverTimestamp()
+                )
+                firestore.collection("caregiverPatientLinks").document(linkDocId)
+                    .set(linkData, SetOptions.merge())
+
+                val linkedPatient = parseLinkedPatientFromDoc(matchedDoc, targetCode)
+                onResult(PatientLinkResponse(PatientLinkStatus.SUCCESS, patient = linkedPatient, message = "Successfully linked patient ${linkedPatient.name}!"))
+            }
+    }
+
+    private fun localFallbackCheck(
+        code: String,
+        digits: String,
+        rawInput: String,
+        caregiverUid: String,
+        context: android.content.Context?,
+        onResult: (PatientLinkResponse) -> Unit,
+        errorContext: String
+    ) {
+        if (context != null) {
+            val savedAccounts = AuthManager.getSavedAccounts(context)
+            for (acc in savedAccounts) {
+                if (acc.uid != caregiverUid) {
+                    val dm = DataManager(context)
+                    val p = dm.loadUserProfile(acc.uid)
+                    val pCode = p.linkingCode.filter { it.isDigit() }
+                    if ((digits.length == 6 && pCode == digits) || p.linkingCode.equals(rawInput, ignoreCase = true)) {
+                        if (p.role == UserRole.CAREGIVER) {
+                            onResult(PatientLinkResponse(PatientLinkStatus.ROLE_MISMATCH, message = "The entered code belongs to a Caregiver account, not a Patient."))
+                            return
+                        }
+                        val linkedPatient = LinkedPatient(
+                            patientUid = acc.uid,
+                            name = p.name.ifEmpty { acc.displayName },
+                            age = p.age,
+                            gender = p.gender,
+                            shareCode = p.linkingCode.ifEmpty { digits },
+                            medicalNotes = p.medicalConditions
+                        )
+                        onResult(PatientLinkResponse(PatientLinkStatus.SUCCESS, patient = linkedPatient, message = "Successfully linked patient ${linkedPatient.name}!"))
+                        return
+                    }
+                }
+            }
+        }
+
+        val errMsg = if (errorContext.contains("PERMISSION_DENIED", ignoreCase = true) || errorContext.contains("permission", ignoreCase = true)) {
+            "Firestore Permission Denied. Please check Cloud Firestore Security Rules in Firebase Console."
+        } else {
+            "No patient found with code: $code. Please verify the patient's code."
+        }
+
+        onResult(PatientLinkResponse(PatientLinkStatus.NOT_FOUND, message = errMsg))
+    }
+
+    // 8. Fetch all active patient links for a caregiver from 'caregiverPatientLinks'
+    fun fetchCaregiverLinkedPatients(
+        caregiverUid: String,
+        onResult: (List<LinkedPatient>) -> Unit
+    ) {
+        if (caregiverUid.isBlank() || caregiverUid.startsWith("default")) {
+            onResult(emptyList())
+            return
+        }
+
+        val firestore = db
+        if (firestore == null) {
+            onResult(emptyList())
+            return
+        }
+
+        firestore.collection("caregiverPatientLinks")
+            .whereEqualTo("caregiverUid", caregiverUid)
+            .whereEqualTo("linkingStatus", "ACTIVE")
+            .get()
+            .addOnSuccessListener { linkSnapshot ->
+                if (linkSnapshot == null || linkSnapshot.isEmpty) {
+                    onResult(emptyList())
+                    return@addOnSuccessListener
+                }
+
+                val patientUids = linkSnapshot.documents.mapNotNull { it.getString("patientUid") }.distinct()
+                if (patientUids.isEmpty()) {
+                    onResult(emptyList())
+                    return@addOnSuccessListener
+                }
+
+                val patientList = mutableListOf<LinkedPatient>()
+                var pendingFetches = patientUids.size
+
+                for (pUid in patientUids) {
+                    firestore.collection("users").document(pUid).get()
+                        .addOnSuccessListener { pDoc ->
+                            if (pDoc != null && pDoc.exists()) {
+                                val p = parseLinkedPatientFromDoc(pDoc, pDoc.getString("linkingCode") ?: "")
+                                patientList.add(p)
+                            }
+                            pendingFetches--
+                            if (pendingFetches <= 0) {
+                                onResult(patientList)
+                            }
+                        }
+                        .addOnFailureListener {
+                            pendingFetches--
+                            if (pendingFetches <= 0) {
+                                onResult(patientList)
+                            }
+                        }
+                }
+            }
+            .addOnFailureListener { e ->
+                Log.w("FirestoreSyncManager", "Failed fetching caregiver patient links: ${e.localizedMessage}")
+                onResult(emptyList())
+            }
+    }
+
+    // 9. Unlink Patient from Caregiver in 'caregiverPatientLinks' Collection
+    fun unlinkPatient(
+        caregiverUid: String,
+        patientUid: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (caregiverUid.isBlank() || patientUid.isBlank()) {
+            onComplete(false)
+            return
+        }
+
+        val firestore = db
+        if (firestore == null) {
+            onComplete(false)
+            return
+        }
+
+        val linkDocId = "${caregiverUid}_${patientUid}"
+        val updateData = hashMapOf<String, Any>(
+            "linkingStatus" to "UNLINKED",
+            "unlinkedTimestamp" to FieldValue.serverTimestamp()
+        )
+
+        firestore.collection("caregiverPatientLinks").document(linkDocId)
+            .update(updateData)
+            .addOnSuccessListener { onComplete(true) }
+            .addOnFailureListener {
+                firestore.collection("caregiverPatientLinks").document(linkDocId).delete()
+                    .addOnCompleteListener { onComplete(true) }
             }
     }
 

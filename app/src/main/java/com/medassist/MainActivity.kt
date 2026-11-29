@@ -459,6 +459,22 @@ fun MedAssistApp(
             onThemeModeChange?.invoke(nextMode)
         }
 
+        LaunchedEffect(currentUid, isCaregiver) {
+            if (isCaregiver && !currentUid.startsWith("default")) {
+                FirestoreSyncManager.fetchCaregiverLinkedPatients(currentUid) { cloudPatients ->
+                    if (cloudPatients.isNotEmpty()) {
+                        cloudPatients.forEach { p ->
+                            dataManager.addLinkedPatient(p, currentUid)
+                            FirestoreSyncManager.fetchMedicines(p.patientUid) { meds ->
+                                dataManager.saveMedicines(meds, p.patientUid, syncToCloud = false)
+                            }
+                        }
+                        caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
+                    }
+                }
+            }
+        }
+
         LaunchedEffect(activeTargetUid, isCaregiver) {
             if (isCaregiver && activeTargetUid.isNotBlank()) {
                 FirestoreSyncManager.listenToPatientMedicines(activeTargetUid) { remoteMeds ->
@@ -878,32 +894,49 @@ fun MedAssistApp(
                         selectedPatientIndex = idx
                     },
                     onLinkNewCode = { code, onDone ->
-                        FirestoreSyncManager.fetchPatientByCode(code) { fetchedPatient ->
+                        FirestoreSyncManager.linkPatientByCode(currentUid, code, context) { response ->
                             onDone()
-                            if (fetchedPatient != null) {
-                                val newP = dataManager.addLinkedPatient(fetchedPatient, currentUid)
-                                FirestoreSyncManager.fetchMedicines(newP.patientUid) { meds ->
-                                    dataManager.saveMedicines(meds, newP.patientUid, syncToCloud = false)
+                            when (response.status) {
+                                PatientLinkStatus.SUCCESS -> {
+                                    val newP = response.patient
+                                    if (newP != null) {
+                                        dataManager.addLinkedPatient(newP, currentUid)
+                                        FirestoreSyncManager.fetchMedicines(newP.patientUid) { meds ->
+                                            dataManager.saveMedicines(meds, newP.patientUid, syncToCloud = false)
+                                        }
+                                        FirestoreSyncManager.listenToPatientMedicines(newP.patientUid) { meds ->
+                                            dataManager.saveMedicines(meds, newP.patientUid, syncToCloud = false)
+                                        }
+                                        caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
+                                        val newIdx = caregiverPatients.indexOfFirst { it.patientUid == newP.patientUid }
+                                        if (newIdx >= 0) selectedPatientIndex = newIdx
+                                        Toast.makeText(context, response.message, Toast.LENGTH_LONG).show()
+                                    }
                                 }
-                                FirestoreSyncManager.listenToPatientMedicines(newP.patientUid) { meds ->
-                                    dataManager.saveMedicines(meds, newP.patientUid, syncToCloud = false)
+                                PatientLinkStatus.ALREADY_LINKED -> {
+                                    val existingP = response.patient
+                                    if (existingP != null) {
+                                        dataManager.addLinkedPatient(existingP, currentUid)
+                                        caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
+                                        val idx = caregiverPatients.indexOfFirst { it.patientUid == existingP.patientUid }
+                                        if (idx >= 0) selectedPatientIndex = idx
+                                    }
+                                    Toast.makeText(context, response.message, Toast.LENGTH_LONG).show()
                                 }
-                                caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
-                                val newIdx = caregiverPatients.indexOfFirst { it.patientUid == newP.patientUid }
-                                if (newIdx >= 0) selectedPatientIndex = newIdx
-                                Toast.makeText(context, "Linked patient ${newP.name} (${newP.age} yrs, ${newP.gender})!", Toast.LENGTH_LONG).show()
-                            } else {
-                                Toast.makeText(context, "No patient found with code: $code. Please verify patient's code.", Toast.LENGTH_LONG).show()
+                                else -> {
+                                    Toast.makeText(context, response.message, Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     },
                     onRemovePatient = { patientUid ->
                         dataManager.removeLinkedPatient(patientUid, currentUid)
+                        FirestoreSyncManager.unlinkPatient(currentUid, patientUid)
                         caregiverPatients = dataManager.getCaregiverLinkedPatients(currentUid)
                         if (selectedPatientIndex >= caregiverPatients.size) {
                             selectedPatientIndex = maxOf(0, caregiverPatients.size - 1)
                         }
-                        Toast.makeText(context, "Patient unlinked", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Patient unlinked successfully.", Toast.LENGTH_SHORT).show()
                     },
                     onDismiss = { showPatientSelectionDialog = false }
                 )
