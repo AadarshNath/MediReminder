@@ -149,25 +149,12 @@ class DataManager(context: Context) {
 
     fun loadUserProfile(uid: String = getCurrentUid()): UserProfile {
         val targetUid = uid.ifBlank { getCurrentUid() }
-        val json = prefs.getString("user_profile_$targetUid", null)
-        val loadedProfile = if (json != null) {
-            try {
-                gson.fromJson(json, UserProfile::class.java) ?: UserProfile()
-            } catch (e: Exception) {
-                UserProfile()
-            }
-        } else {
+        val json = prefs.getString("user_profile_$targetUid", null) ?: return UserProfile()
+        return try {
+            gson.fromJson(json, UserProfile::class.java) ?: UserProfile()
+        } catch (e: Exception) {
             UserProfile()
         }
-
-        if (loadedProfile.linkingCode.isBlank() && !targetUid.startsWith("default")) {
-            val generatedCode = (100000..999999).random().toString()
-            val fixedProfile = loadedProfile.copy(linkingCode = generatedCode)
-            saveUserProfile(fixedProfile, targetUid, syncToCloud = true)
-            return fixedProfile
-        }
-
-        return loadedProfile
     }
 
     fun saveUserProfile(profile: UserProfile, uid: String = getCurrentUid(), syncToCloud: Boolean = true) {
@@ -183,7 +170,7 @@ class DataManager(context: Context) {
 
         val json = gson.toJson(finalProfile)
         prefs.edit().putString("user_profile_$targetUid", json).apply()
-        if (syncToCloud) {
+        if (syncToCloud && finalProfile.firstName.isNotBlank()) {
             FirestoreSyncManager.syncProfile(targetUid, finalProfile)
         }
     }

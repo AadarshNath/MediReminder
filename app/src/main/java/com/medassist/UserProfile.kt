@@ -63,12 +63,12 @@ enum class UserRole(val label: String) {
 }
 
 data class UserProfile(
-    val firstName: String = "Maya",
-    val lastName: String = "Baker",
-    val age: Int = 28,
-    val gender: String = "Female",
+    val firstName: String = "",
+    val lastName: String = "",
+    val age: Int = 25,
+    val gender: String = "Select...",
     val bloodGroup: String = "Select...",
-    val medicalConditions: String = "Vitamin D Deficiency",
+    val medicalConditions: String = "",
     val emergencyContact: String = "",
     val role: UserRole = UserRole.PATIENT,
     val caregiverPhone: String = "",
