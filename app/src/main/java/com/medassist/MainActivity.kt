@@ -225,6 +225,11 @@ class MainActivity : ComponentActivity() {
                             dataManager.saveUserProfile(profile, uid)
                             if (uid.isNotBlank()) dataManager.markProfileSetup(uid)
                             needsProfileSetup = false
+                        },
+                        onCancel = {
+                            AuthManager.signOut()
+                            currentUser = null
+                            needsProfileSetup = false
                         }
                     )
                 } else {
