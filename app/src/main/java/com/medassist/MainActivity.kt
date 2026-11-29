@@ -38,11 +38,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
@@ -96,6 +99,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.launch
@@ -128,6 +132,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -473,6 +478,7 @@ fun MedAssistApp(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = { BottomNav(tab, userProfile.role) { tab = it } },
             floatingActionButton = {
                 if (tab == "Home" || tab == "Today" || tab == "Medicines" || tab == "Medicine") {
@@ -489,7 +495,7 @@ fun MedAssistApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(inner)
+                    .padding(bottom = inner.calculateBottomPadding())
             ) {
                 if (tab == "Med Info" || tab == "AI Chat") {
                     MedicineChatScreen(
@@ -506,7 +512,7 @@ fun MedAssistApp(
                                         showPatientSelectionDialog = true
                                     } else {
                                         val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
-                                        val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
+                                        val intent = Intent(Intent.ACTION_DIAL).apply { data = "tel:$number".toUri() }
                                         try { context.startActivity(intent) } catch (_: Exception) {}
                                     }
                                 },
@@ -515,120 +521,193 @@ fun MedAssistApp(
                         }
                     )
                 } else if (tab == "History") {
-                    HistoryScreen(
-                        medicines = medicines,
-                        patientProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
-                        isCaregiver = isCaregiver
-                    )
-                } else if (tab == "Settings") {
-                    SettingsScreen(
-                        dataManager = dataManager,
-                        onLanguageChange = { appLanguage = it },
-                        onThemeModeChange = onThemeModeChange,
-                        onSignOut = onSignOut
-                    )
-                } else if (tab == "Medicines" || tab == "Medicine") {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp)
-                    ) {
-                        Spacer(Modifier.height(12.dp))
-                        TopBar(
-                            userProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
-                            isCaregiver = isCaregiver,
-                            activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
-                            themeMode = currentThemeMode,
-                            onThemeToggle = { cycleTheme() },
-                            onPatientSelectorClick = {
-                                if (isCaregiver) {
-                                    showPatientSelectionDialog = true
-                                } else {
-                                    val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
-                                    val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
-                                    try { context.startActivity(intent) } catch (_: Exception) {}
-                                }
-                            },
-                            onAvatarClick = { tab = "Profile" },
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        MedicineListScreen(
+                    Box(modifier = Modifier.statusBarsPadding()) {
+                        HistoryScreen(
                             medicines = medicines,
-                            onEdit = { editing = it },
-                            onUpdateStock = { id, stock, refillAt ->
-                                val i = medicines.indexOfFirst { m -> m.id == id }
-                                if (i >= 0) {
-                                    medicines[i] = medicines[i].copy(stock = stock, refillAt = refillAt)
-                                    persistMedicines()
-                                }
-                            },
-                            onDelete = { id ->
-                                delete(id)
-                            }
+                            patientProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
+                            isCaregiver = isCaregiver
                         )
                     }
+                } else if (tab == "Settings") {
+                    Box(modifier = Modifier.statusBarsPadding()) {
+                        SettingsScreen(
+                            dataManager = dataManager,
+                            onLanguageChange = { appLanguage = it },
+                            onThemeModeChange = onThemeModeChange,
+                            onSignOut = onSignOut
+                        )
+                    }
+                } else if (tab == "Medicines" || tab == "Medicine") {
+                    Column(
+                        Modifier.fillMaxSize()
+                    ) {
+                        // Fading Header Gradient extending from Notification Bar through Title and Subheader
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = if (isSystemDark) 0.55f else 0.45f),
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isSystemDark) 0.75f else 0.85f),
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isSystemDark) 0.45f else 0.60f),
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isSystemDark) 0.20f else 0.25f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.0f)
+                                        )
+                                    )
+                                )
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Column {
+                                TopBar(
+                                    userProfile = if (isCaregiver && caregiverPatients.isNotEmpty()) activePatientProfile else userProfile,
+                                    isCaregiver = isCaregiver,
+                                    activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                                    themeMode = currentThemeMode,
+                                    onThemeToggle = { cycleTheme() },
+                                    onPatientSelectorClick = {
+                                        if (isCaregiver) {
+                                            showPatientSelectionDialog = true
+                                        } else {
+                                            val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
+                                            val intent = Intent(Intent.ACTION_DIAL).apply { data = "tel:$number".toUri() }
+                                            try { context.startActivity(intent) } catch (_: Exception) {}
+                                        }
+                                    },
+                                    onAvatarClick = { tab = "Profile" },
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = stringResource(R.string.medicines_title),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${medicines.size} active medications currently on schedule",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                            }
+                        }
+
+                        // Content below header
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            MedicineListScreen(
+                                medicines = medicines,
+                                onEdit = { editing = it },
+                                onUpdateStock = { id, stock, refillAt ->
+                                    val i = medicines.indexOfFirst { m -> m.id == id }
+                                    if (i >= 0) {
+                                        medicines[i] = medicines[i].copy(stock = stock, refillAt = refillAt)
+                                        persistMedicines()
+                                    }
+                                },
+                                onDelete = { id ->
+                                    delete(id)
+                                },
+                                hideTitleHeader = true
+                            )
+                        }
+                    }
                 } else if (tab == "Profile") {
-                    ProfileScreen(
-                        profile = userProfile,
-                        onSaveProfile = { updateProfile(it) },
-                        onBack = { tab = "Home" },
-                    )
+                    Box(modifier = Modifier.statusBarsPadding()) {
+                        ProfileScreen(
+                            profile = userProfile,
+                            onSaveProfile = { updateProfile(it) },
+                            onBack = { tab = "Home" },
+                        )
+                    }
                 } else {
                     Column(
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp),
                     ) {
-                        Spacer(Modifier.height(12.dp))
-                        TopBar(
-                            userProfile = userProfile,
-                            isCaregiver = isCaregiver,
-                            activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
-                            themeMode = currentThemeMode,
-                            onThemeToggle = { cycleTheme() },
-                            onPatientSelectorClick = {
-                                if (isCaregiver) {
-                                    showPatientSelectionDialog = true
-                                } else {
-                                    val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
-                                    val intent = Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:$number") }
-                                    try { context.startActivity(intent) } catch (_: Exception) {}
+                        // Deeper Fading Header Gradient extending from Status Bar down through Today's Dose Summary Card
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = if (isSystemDark) 0.55f else 0.45f),
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isSystemDark) 0.75f else 0.85f),
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isSystemDark) 0.45f else 0.60f),
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isSystemDark) 0.25f else 0.35f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.0f)
+                                        )
+                                    )
+                                )
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Column {
+                                TopBar(
+                                    userProfile = userProfile,
+                                    isCaregiver = isCaregiver,
+                                    activePatientName = if (isCaregiver && caregiverPatients.isNotEmpty()) caregiverPatients[selectedPatientIndex.coerceIn(0, caregiverPatients.lastIndex)].name else "",
+                                    themeMode = currentThemeMode,
+                                    onThemeToggle = { cycleTheme() },
+                                    onPatientSelectorClick = {
+                                        if (isCaregiver) {
+                                            showPatientSelectionDialog = true
+                                        } else {
+                                            val number = userProfile.emergencyContact.trim().ifEmpty { "112" }
+                                            val intent = Intent(Intent.ACTION_DIAL).apply { data = "tel:$number".toUri() }
+                                            try { context.startActivity(intent) } catch (_: Exception) {}
+                                        }
+                                    },
+                                    onAvatarClick = { tab = "Profile" },
+                                )
+                                Spacer(Modifier.height(18.dp))
+
+                                if (tab == "Home" || tab == "Today") {
+                                    DateSection(
+                                        selectedCalendar = selectedCalendar,
+                                        onSelectDate = { selectedCalendar = it },
+                                        onOpenCalendar = { showCalendar = true },
+                                    )
+                                    Spacer(Modifier.height(16.dp))
+
+                                    val scheduledCount = scheduledMedicines.size
+                                    val pendingCount = (scheduledCount - completed).coerceAtLeast(0)
+
+                                    TodayDoseSummaryCard(
+                                        scheduled = scheduledCount,
+                                        taken = completed,
+                                        pending = pendingCount
+                                    )
                                 }
-                            },
-                            onAvatarClick = { tab = "Profile" },
-                        )
-                        Spacer(Modifier.height(20.dp))
-
-                        if (tab == "Home" || tab == "Today") {
-                            DateSection(
-                                selectedCalendar = selectedCalendar,
-                                onSelectDate = { selectedCalendar = it },
-                                onOpenCalendar = { showCalendar = true },
-                            )
-                            Spacer(Modifier.height(18.dp))
-
-                            val scheduledCount = scheduledMedicines.size
-                            val takenCount = completed
-                            val pendingCount = (scheduledCount - takenCount).coerceAtLeast(0)
-
-                            TodayDoseSummaryCard(
-                                scheduled = scheduledCount,
-                                taken = takenCount,
-                                pending = pendingCount
-                            )
-
-                            Spacer(Modifier.height(22.dp))
-
-                            ScheduleSection(
-                                selectedCalendar = selectedCalendar,
-                                medicines = scheduledMedicines,
-                                onToggle = { toggle(it, selectedCalendar) }
-                            )
-                        } else {
-                            EmptyView(tab) { tab = "Home" }
+                                Spacer(Modifier.height(12.dp))
+                            }
                         }
-                        Spacer(Modifier.height(40.dp))
+
+                        // Content below Dose Summary Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            if (tab == "Home" || tab == "Today") {
+                                Spacer(Modifier.height(8.dp))
+
+                                ScheduleSection(
+                                    selectedCalendar = selectedCalendar,
+                                    medicines = scheduledMedicines,
+                                    onToggle = { toggle(it, selectedCalendar) }
+                                )
+                            } else {
+                                EmptyView(tab) { tab = "Home" }
+                            }
+                            Spacer(Modifier.height(40.dp))
+                        }
                     }
                 }
             }
@@ -1597,7 +1676,7 @@ private fun BottomNav(current: String, role: UserRole = UserRole.PATIENT, onSele
         listOf(
             Triple("Home", stringResource(R.string.nav_home), Icons.Outlined.Home),
             Triple("Medicines", stringResource(R.string.nav_medicines), Icons.Outlined.Medication),
-            Triple("Med Info", stringResource(R.string.nav_info), Icons.Outlined.LocalHospital),
+            Triple("Med Info", stringResource(R.string.nav_info), Icons.Outlined.AutoAwesome),
             Triple("History", stringResource(R.string.nav_history), Icons.Outlined.History),
             Triple("Settings", stringResource(R.string.nav_settings), Icons.Outlined.Settings),
         )

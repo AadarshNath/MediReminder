@@ -4,7 +4,7 @@
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_medicines">Medicines</string>
-    <string name="nav_info">Med Info</string>
+    <string name="nav_info">Ask AI</string>
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
 

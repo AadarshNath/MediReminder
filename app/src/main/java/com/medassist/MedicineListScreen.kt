@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AccessTime
@@ -72,6 +70,7 @@ fun MedicineListScreen(
     onEdit: (Medicine) -> Unit,
     onUpdateStock: ((id: Int, stock: Int, refillAt: Int) -> Unit)? = null,
     onDelete: ((id: Int) -> Unit)? = null,
+    hideTitleHeader: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     var searchQuery by remember { mutableStateOf("") }
@@ -88,34 +87,34 @@ fun MedicineListScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(bottom = 12.dp)) {
-            Text(
-                text = stringResource(R.string.medicines_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = cs.onSurface
-            )
-            Text(
-                text = "${medicines.size} active medications currently on schedule",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = cs.onSurfaceVariant) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth()
-            )
+        if (!hideTitleHeader) {
+            Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                Text(
+                    text = stringResource(R.string.medicines_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Text(
+                    text = "${medicines.size} active medications currently on schedule",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
         }
+
+
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(stringResource(R.string.search_hint)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = cs.onSurfaceVariant) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        )
 
         if (filteredList.isEmpty()) {
             Card(

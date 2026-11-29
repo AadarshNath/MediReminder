@@ -29,7 +29,7 @@ fun ProfileSetupScreen(
     var lastName by remember { mutableStateOf("") }
     var ageStr by remember { mutableStateOf("") }
     var gender by remember { mutableStateOf("Female") }
-    var bloodGroup by remember { mutableStateOf("O+") }
+    var bloodGroup by remember { mutableStateOf("Select...") }
     var medicalConditions by remember { mutableStateOf("") }
     var emergencyContact by remember { mutableStateOf("") }
 
@@ -259,16 +259,24 @@ fun ProfileSetupScreen(
                         Toast.makeText(context, "Please enter your first and last name", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
+                    if (gender == "Select..." || gender.isBlank()) {
+                        Toast.makeText(context, "Please select a valid Gender", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    if (bloodGroup == "Select..." || bloodGroup.isBlank()) {
+                        Toast.makeText(context, "Please select a valid Blood Group", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
                     val age = ageStr.toIntOrNull() ?: 25
                     val generatedCode = "MED-" + (100000..999999).random()
                     val profile = UserProfile(
                         firstName = firstName.trim(),
                         lastName = lastName.trim(),
                         age = age,
-                        gender = gender.trim().ifEmpty { "Other" },
-                        bloodGroup = bloodGroup.trim().ifEmpty { "O+" },
+                        gender = gender.trim(),
+                        bloodGroup = bloodGroup.trim(),
                         medicalConditions = medicalConditions.trim(),
-                        emergencyContact = emergencyContact.trim().ifEmpty { "+1 (555) 019-2834" },
+                        emergencyContact = emergencyContact.trim(),
                         role = selectedRole,
                         linkingCode = generatedCode
                     )

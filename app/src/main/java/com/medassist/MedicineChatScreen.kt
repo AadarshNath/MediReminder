@@ -1,6 +1,7 @@
 package com.medassist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -149,69 +153,90 @@ fun MedicineChatScreen(
             }
         }
     ) { innerPadding ->
+        val isDark = isSystemInDarkTheme()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp)
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            topBar?.let {
-                Spacer(Modifier.height(12.dp))
-                it()
-                Spacer(Modifier.height(10.dp))
-            } ?: run {
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // MedAssist AI Bigger Centered Heading
-            Row(
+            // Fading Header Gradient extending from Notification Bar through MedAssist AI Subheader & Quick Chips
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 14.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = cs.primary,
-                    modifier = Modifier.size(30.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "MedAssist AI",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    color = cs.onSurface
-                )
-            }
-
-            // Quick Ask Chips for Active Medicines
-            if (activeMedicines.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.CenterHorizontally),
-                    contentPadding = PaddingValues(bottom = 10.dp)
-                ) {
-                    items(activeMedicines) { med ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { sendMessage("Can you explain uses, side effects, and precautions for ${med.name}?") },
-                            label = { Text(med.name, fontWeight = FontWeight.SemiBold) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Medication,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = cs.primaryContainer.copy(alpha = 0.4f),
-                                labelColor = cs.onPrimaryContainer
-                            ),
-                            shape = CircleShape
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                cs.primary.copy(alpha = if (isDark) 0.55f else 0.45f),
+                                cs.primaryContainer.copy(alpha = if (isDark) 0.75f else 0.85f),
+                                cs.secondaryContainer.copy(alpha = if (isDark) 0.45f else 0.60f),
+                                cs.secondaryContainer.copy(alpha = if (isDark) 0.20f else 0.25f),
+                                cs.background.copy(alpha = 0.0f)
+                            )
                         )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Column {
+                    topBar?.let {
+                        it()
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    // MedAssist AI Centered Subheader
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "MedAssist AI",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cs.onSurface
+                        )
+                    }
+
+                    // Quick Ask Chips for Active Medicines
+                    if (activeMedicines.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.CenterHorizontally),
+                            contentPadding = PaddingValues(bottom = 6.dp)
+                        ) {
+                            items(activeMedicines) { med ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { sendMessage("Can you explain uses, side effects, and precautions for ${med.name}?") },
+                                    label = { Text(med.name, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Medication,
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = cs.surfaceContainerHigh.copy(alpha = 0.85f),
+                                        labelColor = cs.onSurface
+                                    ),
+                                    shape = CircleShape
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -221,7 +246,8 @@ fun MedicineChatScreen(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {

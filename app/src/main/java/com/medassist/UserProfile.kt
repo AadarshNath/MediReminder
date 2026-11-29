@@ -1,22 +1,27 @@
 package com.medassist
 
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bloodtype
 import androidx.compose.material.icons.outlined.Call
@@ -24,17 +29,19 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,9 +67,9 @@ data class UserProfile(
     val lastName: String = "Baker",
     val age: Int = 28,
     val gender: String = "Female",
-    val bloodGroup: String = "O+",
+    val bloodGroup: String = "Select...",
     val medicalConditions: String = "Vitamin D Deficiency",
-    val emergencyContact: String = "+1 (555) 019-2834",
+    val emergencyContact: String = "",
     val role: UserRole = UserRole.PATIENT,
     val caregiverPhone: String = "",
     val caregiverEmail: String = "",
@@ -90,6 +98,7 @@ fun ProfileScreen(
     onBack: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     var firstName by remember(profile) { mutableStateOf(profile.firstName) }
     var lastName by remember(profile) { mutableStateOf(profile.lastName) }
     var ageStr by remember(profile) { mutableStateOf(profile.age.toString()) }
@@ -97,16 +106,15 @@ fun ProfileScreen(
     var bloodGroup by remember(profile) { mutableStateOf(profile.bloodGroup) }
     var conditions by remember(profile) { mutableStateOf(profile.medicalConditions) }
     var contact by remember(profile) { mutableStateOf(profile.emergencyContact) }
-    var roleChoice by remember(profile) { mutableStateOf(profile.role) }
     var caregiverPhoneStr by remember(profile) { mutableStateOf(profile.caregiverPhone) }
 
     var isEditing by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 32.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Back Navigation Header
@@ -114,30 +122,35 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(40.dp)
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back to home",
                     tint = cs.onSurface,
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "Profile Settings",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = cs.onSurface,
             )
         }
+
         // Header Card with Avatar
         Card(
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
             modifier = Modifier.fillMaxWidth(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(24.dp)
+                    .padding(20.dp)
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -162,10 +175,10 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold,
                     color = cs.onSurface,
                 )
-                Spacer(Modifier.height(4.dp))
-                androidx.compose.material3.Surface(
+                Spacer(Modifier.height(6.dp))
+                Surface(
                     color = if (profile.role == UserRole.CAREGIVER) cs.secondaryContainer else cs.primaryContainer,
-                    shape = MaterialTheme.shapes.small,
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(
                         text = profile.role.label.uppercase(),
@@ -186,18 +199,41 @@ fun ProfileScreen(
 
         if (profile.role == UserRole.PATIENT) {
             Card(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = cs.primaryContainer.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Caregiver Share Code", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.primary)
-                    Text("Share this 6-digit code with your caregiver or supervisor so they can link and monitor your medicine schedule.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Caregiver Linking Code",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.primary
+                    )
+                    Text(
+                        "Share this code with your caregiver or supervisor so they can monitor your medicine schedule.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
                     val shareCode = remember(profile.linkingCode) {
-                        if (profile.linkingCode.isNotBlank()) profile.linkingCode else "MED-" + (100000..999999).random()
+                        profile.linkingCode.ifBlank { "MED-" + (100000..999999).random() }
                     }
-                    androidx.compose.material3.Surface(color = cs.surface, shape = MaterialTheme.shapes.medium, border = androidx.compose.foundation.BorderStroke(1.dp, cs.primary)) {
-                        Text(shareCode, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = cs.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Surface(
+                        color = cs.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = shareCode,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = cs.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
@@ -209,68 +245,58 @@ fun ProfileScreen(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = cs.onSurface,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
         )
 
         if (!isEditing) {
             Card(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    ProfileDetailRow(icon = Icons.Outlined.Person, label = "Role", value = profile.role.label)
                     ProfileDetailRow(icon = Icons.Outlined.Person, label = "Full Name", value = profile.name)
                     ProfileDetailRow(icon = Icons.Outlined.Badge, label = "Age & Gender", value = "${profile.age} yrs · ${profile.gender}")
                     ProfileDetailRow(icon = Icons.Outlined.Bloodtype, label = "Blood Group", value = profile.bloodGroup)
                     ProfileDetailRow(icon = Icons.Outlined.WarningAmber, label = "Medical Conditions", value = profile.medicalConditions)
                     ProfileDetailRow(icon = Icons.Outlined.Call, label = "Emergency Contact", value = profile.emergencyContact)
                     if (profile.caregiverPhone.isNotBlank()) {
-                        ProfileDetailRow(icon = Icons.Outlined.Call, label = "Caregiver Phone", value = profile.caregiverPhone)
+                        ProfileDetailRow(icon = Icons.Outlined.Call, label = "Caregiver Mobile Number", value = profile.caregiverPhone)
                     }
                 }
             }
 
             Button(
                 onClick = { isEditing = true },
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(52.dp),
             ) {
                 Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Edit Profile Details")
+                Text("Edit Profile Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         } else {
             Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLowest),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("Select Account Role:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.FilterChip(
-                            selected = roleChoice == UserRole.PATIENT,
-                            onClick = { roleChoice = UserRole.PATIENT },
-                            label = { Text("Patient") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        androidx.compose.material3.FilterChip(
-                            selected = roleChoice == UserRole.CAREGIVER,
-                            onClick = { roleChoice = UserRole.CAREGIVER },
-                            label = { Text("Caregiver / Supervisor") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         OutlinedTextField(
                             value = firstName,
                             onValueChange = { firstName = it },
@@ -287,7 +313,10 @@ fun ProfileScreen(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         OutlinedTextField(
                             value = ageStr,
                             onValueChange = { ageStr = it.filter { c -> c.isDigit() } },
@@ -318,10 +347,11 @@ fun ProfileScreen(
                         label = { Text("Medical Conditions / Notes") },
                         modifier = Modifier.fillMaxWidth(),
                     )
+
                     OutlinedTextField(
                         value = contact,
                         onValueChange = { contact = it },
-                        label = { Text("Emergency Contact") },
+                        label = { Text("Emergency Contact Number") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -330,17 +360,25 @@ fun ProfileScreen(
                     OutlinedTextField(
                         value = caregiverPhoneStr,
                         onValueChange = { caregiverPhoneStr = it },
-                        label = { Text("Caregiver Mobile Number (for alerts)") },
+                        label = { Text("Caregiver Mobile Number (for SMS alerts)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Button(
                         onClick = {
+                            if (gender == "Select..." || gender.isBlank()) {
+                                Toast.makeText(context, "Please select a valid Gender", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (bloodGroup == "Select..." || bloodGroup.isBlank()) {
+                                Toast.makeText(context, "Please select a valid Blood Group", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             val parsedAge = ageStr.toIntOrNull() ?: profile.age
-                            val generatedCode = if (profile.linkingCode.isNotBlank()) profile.linkingCode else "MED-" + (100000..999999).random()
+                            val generatedCode = profile.linkingCode.ifBlank { "MED-" + (100000..999999).random() }
                             val updated = UserProfile(
                                 firstName = firstName.trim().ifEmpty { profile.firstName },
                                 lastName = lastName.trim().ifEmpty { profile.lastName },
@@ -348,8 +386,8 @@ fun ProfileScreen(
                                 gender = gender,
                                 bloodGroup = bloodGroup,
                                 medicalConditions = conditions.trim().ifEmpty { "None" },
-                                emergencyContact = contact.trim().ifEmpty { profile.emergencyContact },
-                                role = roleChoice,
+                                emergencyContact = contact.trim(),
+                                role = profile.role,
                                 caregiverPhone = caregiverPhoneStr.trim(),
                                 caregiverEmail = profile.caregiverEmail,
                                 linkingCode = generatedCode,
@@ -357,12 +395,15 @@ fun ProfileScreen(
                             onSaveProfile(updated)
                             isEditing = false
                         },
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
+                            .height(52.dp),
                     ) {
-                        Text("Save Profile Changes", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save Profile Changes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -380,6 +421,10 @@ private fun ProfileDropdownField(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val fullOptions = remember(options) {
+        listOf("Select...") + options.filter { it != "Select..." }
+    }
+    val cs = MaterialTheme.colorScheme
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -387,7 +432,7 @@ private fun ProfileDropdownField(
         modifier = modifier,
     ) {
         OutlinedTextField(
-            value = selectedValue,
+            value = selectedValue.ifBlank { "Select..." },
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -399,14 +444,23 @@ private fun ProfileDropdownField(
         ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            modifier = Modifier.background(cs.surfaceContainerHigh)
         ) {
-            options.forEach { option ->
+            fullOptions.forEach { option ->
+                val isPseudo = option == "Select..."
                 DropdownMenuItem(
-                    text = { Text(option) },
+                    text = {
+                        Text(
+                            text = option,
+                            fontWeight = if (isPseudo) FontWeight.Normal else FontWeight.Medium,
+                            color = if (isPseudo) cs.onSurfaceVariant.copy(alpha = 0.6f) else cs.onSurface
+                        )
+                    },
                     onClick = {
                         onValueChange(option)
                         expanded = false
                     },
+                    modifier = Modifier.background(cs.surfaceContainerHigh)
                 )
             }
         }
@@ -420,10 +474,13 @@ private fun ProfileDetailRow(
     value: String,
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(cs.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
@@ -431,9 +488,15 @@ private fun ProfileDetailRow(
             Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = value.ifBlank { "Not set" },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface
+            )
         }
     }
 }

@@ -16,12 +16,12 @@ import java.util.Calendar
 import java.util.Locale
 
 enum class MedForm(val label: String, val noun: String) {
-    Pill("Pill", "pill"),
-    Injection("Injection", "shot"),
+    Pill("Tablet/Pill", "pill"),
+    Syrup("Syrup", "dose"),
     Drops("Drops", "drop"),
     Inhaler("Inhaler", "puff"),
+    Injection("Injection", "shot"),
     Powder("Powder", "scoop"),
-    Syrup("Syrup", "dose"),
 }
 
 enum class FrequencyType(val short: String) {
