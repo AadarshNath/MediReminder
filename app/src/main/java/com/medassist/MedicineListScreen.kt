@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Edit
@@ -58,6 +59,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -223,42 +225,57 @@ private fun PrescriptionCard(
         label = "expand_arrow_rotation"
     )
 
-    // Estimate Run-Out Date
-    val daysLeft = if (medicine.quantity > 0) (medicine.stock / medicine.quantity) else 30
-    val runOutDateStr = remember(medicine.stock, medicine.quantity) {
-        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysLeft) }
-        val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-        "~${sdf.format(cal.time)} (-$daysLeft days remaining)"
+    // Estimate Run-Out Date based on total daily doses & remaining stock
+    val daysLeft = medicine.getSupplyDaysRemaining()
+    val runOutDateStr = remember(medicine.stock, medicine.quantity, medicine.dosesPerDay, medicine.startDate) {
+        val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val sdfPretty = SimpleDateFormat("MMM d, yyyy", Locale.US)
+        val cal = Calendar.getInstance().apply {
+            try {
+                val parsed = sdfIso.parse(medicine.startDate)
+                if (parsed != null) time = parsed
+            } catch (_: Exception) {}
+            add(Calendar.DAY_OF_YEAR, daysLeft)
+        }
+        val dateText = sdfPretty.format(cal.time)
+        if (daysLeft > 0) "$dateText ($daysLeft days left)" else "Stock Exhausted"
     }
 
+    val doseTimesFormatted = remember(medicine.doseTimes, medicine.time24) {
+        val times = medicine.doseTimes.ifEmpty { listOf(medicine.time24) }
+        times.joinToString(", ") { formatTimeFull(it) }
+    }
+
+    val isLowStock = medicine.stock <= medicine.refillAt
+
     Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = cs.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Collapsed Summary Header (Always Visible)
+            // 1. Collapsed Summary Header (Always Visible & Compact)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.medium)
-                    .clickable { isExpanded = !isExpanded }
-                    .padding(vertical = 2.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { isExpanded = !isExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(cs.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -274,12 +291,17 @@ private fun PrescriptionCard(
                             text = medicine.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = cs.onSurface
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${medicine.strength} · ${medicine.form.label} · ${medicine.stock} left",
+                            text = "${medicine.form.label} · ${if (medicine.dosesPerDay > 1) "${medicine.dosesPerDay}x Daily" else "Daily"}" +
+                                    if (medicine.mealInstruction.isNotBlank()) " · ${medicine.mealInstruction}" else "",
                             style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = cs.onSurfaceVariant
                         )
                     }
@@ -287,195 +309,161 @@ private fun PrescriptionCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(onClick = { isExpanded = !isExpanded }) {
-                        Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isExpanded) "Collapse details" else "Expand details",
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.rotate(arrowRotationDegrees)
+                    Surface(
+                        color = if (isLowStock) cs.errorContainer else cs.primaryContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (isLowStock) "⚠️ ${medicine.stock} left" else "${medicine.stock} left",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isLowStock) cs.onErrorContainer else cs.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
-                    IconButton(onClick = onDeleteClick) {
+
+                    IconButton(
+                        onClick = { isExpanded = !isExpanded },
+                        modifier = Modifier.size(36.dp)
+                    ) {
                         Icon(
-                            Icons.Outlined.DeleteOutline,
-                            contentDescription = "Delete",
-                            tint = cs.error
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.rotate(arrowRotationDegrees)
                         )
                     }
                 }
             }
 
-            // 2. Expandable Accordion Body
+            // 2. Expandable Accordion Details
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Column(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Original Prescription Instructions Box
+                    // Instructions & Alarm Times Card
                     Surface(
-                        color = cs.surfaceVariant.copy(alpha = 0.6f),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Original Prescription Instructions:",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = cs.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = medicine.reason.ifBlank { "Take 1 ${medicine.form.noun} as directed by doctor" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurface
-                            )
-                        }
-                    }
-
-                    // Meal Instruction Tag
-                    Surface(
-                        color = Color(0xFFE0F2FE),
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Restaurant,
-                                contentDescription = null,
-                                tint = Color(0xFF0284C7),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = medicine.mealInstruction,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF0284C7)
-                            )
-                        }
-                    }
-
-                    // Refill Inventory Section
-                    Surface(
-                        color = cs.surfaceVariant.copy(alpha = 0.4f),
-                        shape = MaterialTheme.shapes.medium,
+                        color = cs.surfaceContainerHigh,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
-                                    text = "Refill Inventory",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Instructions & Timing",
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = cs.onSurface
                                 )
-                                Text(
-                                    text = "${medicine.stock} ${medicine.form.noun}s remaining · ${medicine.quantity} / dose",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant
-                                )
                             }
-
-                            // Action Buttons Row
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = onEditClick,
-                                    modifier = Modifier.weight(1f),
-                                    shape = MaterialTheme.shapes.medium
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Edit Schedule", style = MaterialTheme.typography.labelMedium)
-                                }
-
-                                OutlinedButton(
-                                    onClick = onUpdateStockClick,
-                                    modifier = Modifier.weight(1f),
-                                    shape = MaterialTheme.shapes.medium
-                                ) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Update Stock", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-
                             Text(
-                                text = "Approx. Run-Out Date: $runOutDateStr",
+                                text = medicine.reason.ifBlank { "Take ${medicine.quantity} ${medicine.form.noun}(s) as prescribed." },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = "⏰ Scheduled Alarms: $doseTimesFormatted",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary
                             )
                         }
                     }
 
-                    // Scheduled Alerts Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    // Supply Duration & Run-Out Forecast Card
+                    Surface(
+                        color = cs.primaryContainer.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.AccessTime,
-                                contentDescription = null,
-                                tint = cs.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
                             Text(
-                                text = "Scheduled Alerts:",
+                                text = "📦 Inventory Forecast",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = cs.onSurface
+                                color = cs.onPrimaryContainer
                             )
-                            Surface(
-                                color = Color(0xFFE0F2FE),
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Text(
-                                    text = formatTimeFull(medicine.time24),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0284C7),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = cs.primaryContainer,
-                            shape = MaterialTheme.shapes.small
-                        ) {
                             Text(
-                                text = frequencyLabel(medicine.frequency),
+                                text = "${medicine.stock} ${medicine.form.noun}s left · ${medicine.getDailyTotalQuantity()} / day",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onPrimaryContainer
+                            )
+                            Text(
+                                text = "📅 Runs out on: $runOutDateStr",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = cs.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                color = cs.primary
+                            )
+                        }
+                    }
+
+                    // Action Buttons Row (Edit, Update Stock, Delete)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onEditClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        OutlinedButton(
+                            onClick = onUpdateStockClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Stock", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        OutlinedButton(
+                            onClick = onDeleteClick,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete",
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

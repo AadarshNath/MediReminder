@@ -35,6 +35,8 @@ data class MedicineDto(
     val mealInstruction: String = "With food",
     val takenDates: List<String> = emptyList(),
     val skippedDates: List<String> = emptyList(),
+    val dosesPerDay: Int = 1,
+    val doseTimes: List<String> = emptyList(),
 )
 
 fun Medicine.toDto(): MedicineDto = MedicineDto(
@@ -57,6 +59,8 @@ fun Medicine.toDto(): MedicineDto = MedicineDto(
     mealInstruction = mealInstruction,
     takenDates = takenDates.toList(),
     skippedDates = skippedDates.toList(),
+    dosesPerDay = dosesPerDay,
+    doseTimes = doseTimes,
 )
 
 fun MedicineDto.toDomain(): Medicine {
@@ -88,6 +92,8 @@ fun MedicineDto.toDomain(): Medicine {
         mealInstruction = mealInstruction.ifBlank { "With food" },
         takenDates = datesSet,
         skippedDates = skippedDates.toMutableSet(),
+        dosesPerDay = dosesPerDay.coerceAtLeast(1),
+        doseTimes = if (doseTimes.isNotEmpty()) doseTimes else listOf(time24),
     )
 }
 

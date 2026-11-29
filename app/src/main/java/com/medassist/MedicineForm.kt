@@ -78,6 +78,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +98,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -159,13 +161,46 @@ fun MedicineFormScreen(
     var quantityStr by remember(draft.id) { mutableStateOf(draft.quantity.toString()) }
     var stockStr by remember(draft.id) { mutableStateOf(if (isNew && draft.name.isEmpty()) "" else draft.stock.toString()) }
     var refillAtStr by remember(draft.id) { mutableStateOf(draft.refillAt.toString()) }
+    var dosesPerDay by remember(draft.id) { mutableIntStateOf(draft.dosesPerDay.coerceIn(1, 4)) }
+    var doseTimesState by remember(draft.id) {
+        mutableStateOf(
+            if (draft.doseTimes.isNotEmpty()) draft.doseTimes
+            else listOf(draft.time24)
+        )
+    }
+    var editingDoseIndex by remember { mutableIntStateOf(0) }
+
+    fun updateDosesPerDay(newCount: Int) {
+        dosesPerDay = newCount
+        val presets = when (newCount) {
+            1 -> listOf("08:00")
+            2 -> listOf("08:00", "20:00")
+            3 -> listOf("08:00", "14:00", "20:00")
+            4 -> listOf("08:00", "12:00", "16:00", "20:00")
+            else -> listOf("08:00")
+        }
+        val currentList = doseTimesState.toMutableList()
+        if (currentList.size < newCount) {
+            for (i in currentList.size until newCount) {
+                currentList.add(presets.getOrElse(i) { "12:00" })
+            }
+        } else if (currentList.size > newCount) {
+            while (currentList.size > newCount) {
+                currentList.removeAt(currentList.lastIndex)
+            }
+        }
+        doseTimesState = currentList
+    }
     var nameError by remember { mutableStateOf(false) }
     var stockError by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showScanOptionDialog by remember { mutableStateOf(false) }
 
-    val initialTimeParts = remember(draft.id) { draft.time24.split(":") }
+    val currentDoseTimeStr = remember(editingDoseIndex, doseTimesState, showTimePicker) {
+        doseTimesState.getOrElse(editingDoseIndex) { draft.time24 }
+    }
+    val initialTimeParts = remember(currentDoseTimeStr) { currentDoseTimeStr.split(":") }
     val timePickerState = rememberTimePickerState(
         initialHour = initialTimeParts.getOrNull(0)?.toIntOrNull() ?: 8,
         initialMinute = initialTimeParts.getOrNull(1)?.toIntOrNull() ?: 0,
@@ -376,7 +411,10 @@ fun MedicineFormScreen(
                     mealInstruction = mealInstructionChoice,
                     quantity = q,
                     stock = s,
-                    refillAt = r
+                    refillAt = r,
+                    dosesPerDay = dosesPerDay,
+                    doseTimes = doseTimesState,
+                    time24 = doseTimesState.firstOrNull() ?: "08:00"
                 )
             )
         }
@@ -645,6 +683,55 @@ fun MedicineFormScreen(
                             }
                         }
 
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Doses Per Day", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    1 to "1x Daily (Once)",
+                                    2 to "2x Daily (Twice)",
+                                    3 to "3x Daily (Thrice)",
+                                    4 to "4x Daily (4 Times)"
+                                ).forEach { (count, label) ->
+                                    FilterChip(
+                                        selected = dosesPerDay == count,
+                                        onClick = { updateDosesPerDay(count) },
+                                        label = { Text(label, fontWeight = FontWeight.Medium) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Dose Timings", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            val doseRows = (0 until dosesPerDay).chunked(2)
+                            doseRows.forEach { rowIndices ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowIndices.forEach { idx ->
+                                        val timeVal = doseTimesState.getOrElse(idx) { "08:00" }
+                                        PickerField(
+                                            label = "Dose ${idx + 1} Time",
+                                            value = formatTime12(timeVal),
+                                            icon = { Icon(Icons.Outlined.Schedule, contentDescription = null, tint = cs.primary) },
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                editingDoseIndex = idx
+                                                showTimePicker = true
+                                            }
+                                        )
+                                    }
+                                    repeat(2 - rowIndices.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -653,15 +740,8 @@ fun MedicineFormScreen(
                                 label = "Start Date",
                                 value = prettyDate(form.startDate),
                                 icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = cs.primary) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 onClick = { showDatePicker = true },
-                            )
-                            PickerField(
-                                label = "Time",
-                                value = formatTime12(form.time24),
-                                icon = { Icon(Icons.Outlined.Schedule, contentDescription = null, tint = cs.primary) },
-                                modifier = Modifier.weight(1f),
-                                onClick = { showTimePicker = true },
                             )
                         }
                     }
@@ -722,7 +802,62 @@ fun MedicineFormScreen(
                             )
                         }
 
-                        val isLowStock = (stockStr.toIntOrNull() ?: form.stock) <= (refillAtStr.toIntOrNull() ?: form.refillAt)
+                        val q = quantityStr.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        val s = stockStr.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                        val dailyTotal = q * dosesPerDay
+                        val supplyDays = if (dailyTotal > 0) s / dailyTotal else 0
+
+                        val exhaustionDatePretty = remember(form.startDate, supplyDays) {
+                            val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                            val sdfPretty = SimpleDateFormat("MMM d, yyyy", Locale.US)
+                            val cal = Calendar.getInstance().apply {
+                                try {
+                                    val parsed = sdfIso.parse(form.startDate)
+                                    if (parsed != null) time = parsed
+                                } catch (_: Exception) {}
+                                add(Calendar.DAY_OF_YEAR, supplyDays)
+                            }
+                            sdfPretty.format(cal.time)
+                        }
+
+                        Surface(
+                            color = cs.primaryContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Schedule Duration: $supplyDays days of supply remaining",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = if (supplyDays > 0) {
+                                            "Medication schedule automatically ends on $exhaustionDatePretty when stock runs out."
+                                        } else {
+                                            "Please enter remaining stock to calculate schedule duration."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+
+                        val isLowStock = s <= (refillAtStr.toIntOrNull() ?: form.refillAt)
                         Surface(
                             color = if (isLowStock) cs.errorContainer.copy(alpha = 0.6f) else cs.surfaceContainerHigh,
                             shape = RoundedCornerShape(12.dp)
@@ -786,7 +921,15 @@ fun MedicineFormScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             confirmButton = {
                 TextButton(onClick = {
-                    form = form.copy(time24 = "%02d:%02d".format(timePickerState.hour, timePickerState.minute))
+                    val selectedTime24 = "%02d:%02d".format(timePickerState.hour, timePickerState.minute)
+                    val currentList = doseTimesState.toMutableList()
+                    if (editingDoseIndex in currentList.indices) {
+                        currentList[editingDoseIndex] = selectedTime24
+                    } else {
+                        currentList.add(selectedTime24)
+                    }
+                    doseTimesState = currentList
+                    form = form.copy(time24 = doseTimesState.firstOrNull() ?: selectedTime24)
                     showTimePicker = false
                 }) { Text("OK") }
             },

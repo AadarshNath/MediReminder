@@ -385,24 +385,34 @@ fun MedAssistApp(
         }
 
         val scheduledMedicines = medicines.filter { isMedicineScheduledOnDate(it, selectedCalendar) }
-        val completed = scheduledMedicines.count { it.isTakenOn(selectedCalendar) }
+        val scheduledDosesCount = scheduledMedicines.sumOf { it.dosesPerDay.coerceAtLeast(1) }
+        val completedDosesCount = scheduledMedicines.sumOf { it.getTakenDoseSlotsCount(selectedCalendar) }
 
         fun persistMedicines() {
             dataManager.saveMedicines(medicines, activeTargetUid)
         }
 
-        fun toggle(id: Int, cal: Calendar) {
+        fun toggle(id: Int, cal: Calendar, slotIndex: Int = 0, time24: String = "") {
             val i = medicines.indexOfFirst { it.id == id }
             if (i >= 0) {
                 val med = medicines[i]
                 val dateIso = getIsoDateForCalendar(cal)
+                val slotKey = "${dateIso}_slot_${slotIndex}"
+                val timeKey = if (time24.isNotBlank()) "${dateIso}_${time24}" else dateIso
+
                 val newTakenDates = med.takenDates.toMutableSet()
                 var newStock = med.stock
-                if (newTakenDates.contains(dateIso)) {
+
+                val isCurrentlyTaken = med.isDoseTaken(cal, slotIndex, time24)
+
+                if (isCurrentlyTaken) {
+                    newTakenDates.remove(slotKey)
+                    newTakenDates.remove(timeKey)
                     newTakenDates.remove(dateIso)
                     newStock += med.quantity // Revert stock deduction when unticking
                 } else {
-                    newTakenDates.add(dateIso)
+                    newTakenDates.add(slotKey)
+                    if (time24.isNotBlank()) newTakenDates.add(timeKey)
                     newStock = maxOf(0, med.stock - med.quantity) // Deduct stock when ticking
                 }
                 medicines[i] = med.copy(takenDates = newTakenDates, stock = newStock)
@@ -676,13 +686,10 @@ fun MedAssistApp(
                                     )
                                     Spacer(Modifier.height(16.dp))
 
-                                    val scheduledCount = scheduledMedicines.size
-                                    val pendingCount = (scheduledCount - completed).coerceAtLeast(0)
-
                                     TodayDoseSummaryCard(
-                                        scheduled = scheduledCount,
-                                        taken = completed,
-                                        pending = pendingCount
+                                        scheduled = scheduledDosesCount,
+                                        taken = completedDosesCount,
+                                        pending = (scheduledDosesCount - completedDosesCount).coerceAtLeast(0)
                                     )
                                 }
                                 Spacer(Modifier.height(12.dp))
@@ -701,7 +708,7 @@ fun MedAssistApp(
                                 ScheduleSection(
                                     selectedCalendar = selectedCalendar,
                                     medicines = scheduledMedicines,
-                                    onToggle = { toggle(it, selectedCalendar) }
+                                    onToggleSlot = { medId, slotIdx, time24 -> toggle(medId, selectedCalendar, slotIdx, time24) }
                                 )
                             } else {
                                 EmptyView(tab) { tab = "Home" }
@@ -1384,11 +1391,18 @@ private fun DoseStatBox(
     }
 }
 
+data class ScheduledDoseItem(
+    val medicine: Medicine,
+    val slotIndex: Int,
+    val time24: String,
+    val doseLabel: String
+)
+
 @Composable
 private fun ScheduleSection(
     selectedCalendar: Calendar,
     medicines: List<Medicine>,
-    onToggle: (Int) -> Unit,
+    onToggleSlot: (medicineId: Int, slotIndex: Int, time24: String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val todayCal = Calendar.getInstance()
@@ -1397,8 +1411,28 @@ private fun ScheduleSection(
     val monthDayStr = SimpleDateFormat("MMM d", Locale.getDefault()).format(selectedCalendar.time)
     val sectionTitle = if (isToday) "Today's schedule" else "$monthDayStr schedule"
 
-    val sortedMedicines = remember(medicines) {
-        medicines.sortedBy { it.time24 }
+    val sortedDoseItems = remember(medicines, selectedCalendar) {
+        val items = mutableListOf<ScheduledDoseItem>()
+        medicines.forEach { med ->
+            val count = med.dosesPerDay.coerceAtLeast(1)
+            val rawTimes = med.doseTimes.ifEmpty { listOf(med.time24) }
+            // Sort dose times chronologically for each medicine so earlier times always get Dose 1, Dose 2, etc.
+            val sortedTimes = rawTimes.take(count).sorted()
+
+            sortedTimes.forEachIndexed { sortedIdx, t ->
+                val label = if (count > 1) "Dose ${sortedIdx + 1} of $count" else "Daily Dose"
+                val originalSlotIdx = rawTimes.indexOf(t).coerceAtLeast(0)
+                items.add(
+                    ScheduledDoseItem(
+                        medicine = med,
+                        slotIndex = originalSlotIdx,
+                        time24 = t,
+                        doseLabel = label
+                    )
+                )
+            }
+        }
+        items.sortedBy { it.time24 }
     }
 
     Row(
@@ -1410,7 +1444,7 @@ private fun ScheduleSection(
     }
     Spacer(Modifier.height(14.dp))
 
-    if (sortedMedicines.isEmpty()) {
+    if (sortedDoseItems.isEmpty()) {
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
@@ -1445,10 +1479,11 @@ private fun ScheduleSection(
             }
         }
     } else {
-        sortedMedicines.forEachIndexed { index, medicine ->
-            val (time, period) = formatTime(medicine.time24)
-            val isTakenToday = medicine.isTakenOn(selectedCalendar)
-            val isSkippedToday = medicine.isSkippedOn(selectedCalendar)
+        sortedDoseItems.forEachIndexed { index, item ->
+            val medicine = item.medicine
+            val (time, period) = formatTime(item.time24)
+            val isTakenToday = medicine.isDoseTaken(selectedCalendar, item.slotIndex, item.time24)
+            val isSkippedToday = medicine.isDoseSkipped(selectedCalendar, item.slotIndex, item.time24)
             val isPast = selectedCalendar.get(Calendar.YEAR) < todayCal.get(Calendar.YEAR) ||
                     (selectedCalendar.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
                      selectedCalendar.get(Calendar.DAY_OF_YEAR) < todayCal.get(Calendar.DAY_OF_YEAR))
@@ -1497,7 +1532,7 @@ private fun ScheduleSection(
                             )
                         }
                     }
-                    if (index < medicines.size - 1) {
+                    if (index < sortedDoseItems.size - 1) {
                         val cardHeight = if (isToday) {
                             if (medicine.stock <= medicine.refillAt) 96.dp else 108.dp
                         } else {
@@ -1535,15 +1570,34 @@ private fun ScheduleSection(
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(medicine.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
-                                Text(medicineDetail(medicine), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text(medicine.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "${medicine.quantity} ${medicine.form.noun}" +
+                                            if (medicine.mealInstruction.isNotBlank()) " · ${medicine.mealInstruction}" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    color = if (isTakenToday) cs.primaryContainer.copy(alpha = 0.5f) else cs.primaryContainer.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.doseLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                             TakeButton(
                                 taken = isTakenToday,
                                 skipped = isSkippedToday,
                                 enabled = isToday,
                                 isPast = isPast
-                            ) { onToggle(medicine.id) }
+                            ) { onToggleSlot(medicine.id, item.slotIndex, item.time24) }
                         }
                         if (isToday) {
                             if (medicine.stock <= medicine.refillAt) {

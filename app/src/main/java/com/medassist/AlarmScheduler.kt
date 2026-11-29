@@ -90,30 +90,36 @@ object AlarmScheduler {
     }
 
     private fun getNextAlarmTime(medicine: Medicine): Long? {
-        val parts = medicine.time24.split(":")
-        val hour = parts.getOrNull(0)?.toIntOrNull() ?: return null
-        val minute = parts.getOrNull(1)?.toIntOrNull() ?: return null
-
+        val times = medicine.doseTimes.ifEmpty { listOf(medicine.time24) }
         val now = Calendar.getInstance()
-        
-        // Look ahead up to 1 year
+
+        var earliestTime: Long? = null
+
         for (dayOffset in 0..365) {
-            val targetCal = Calendar.getInstance()
-            targetCal.add(Calendar.DAY_OF_YEAR, dayOffset)
-            targetCal.set(Calendar.HOUR_OF_DAY, hour)
-            targetCal.set(Calendar.MINUTE, minute)
-            targetCal.set(Calendar.SECOND, 0)
-            targetCal.set(Calendar.MILLISECOND, 0)
+            val targetCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, dayOffset) }
 
-            if (targetCal.before(now)) {
-                // If the time today has already passed, skip today
-                continue
-            }
-
-            // Check if this date is scheduled AND not yet taken on this date
             if (isMedicineScheduledOnDate(medicine, targetCal)) {
                 if (!medicine.isTakenOn(targetCal)) {
-                    return targetCal.timeInMillis
+                    for (time24 in times) {
+                        val parts = time24.split(":")
+                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: continue
+                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: continue
+
+                        val doseCal = (targetCal.clone() as Calendar).apply {
+                            set(Calendar.HOUR_OF_DAY, hour)
+                            set(Calendar.MINUTE, minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+
+                        if (doseCal.after(now)) {
+                            val timeMs = doseCal.timeInMillis
+                            if (earliestTime == null || timeMs < earliestTime) {
+                                earliestTime = timeMs
+                            }
+                        }
+                    }
+                    if (earliestTime != null) return earliestTime
                 }
             }
         }
