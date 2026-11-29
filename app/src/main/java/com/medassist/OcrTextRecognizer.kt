@@ -155,27 +155,19 @@ data class ParsedMedicineInfo(
 
 object OcrTextRecognizer {
 
-    suspend fun recognizeTextFromUri(context: Context, uri: Uri): ParsedMedicineInfo? {
-        // 1. Primary: Query Gemini Vision AI for near-100% accurate vision scanning
+    suspend fun recognizeTextFromUri(context: Context, uri: Uri): PrescriptionClassificationResult? {
+        // 1. Primary: Query Gemini Vision AI for structured classification and medicine extraction
         try {
-            val geminiCandidates = GeminiVisionApiClient.analyzePrescriptionImage(context, uri)
-            if (geminiCandidates != null && geminiCandidates.isNotEmpty()) {
-                val first = geminiCandidates.first()
-                return ParsedMedicineInfo(
-                    name = first.name,
-                    instructions = first.instructions,
-                    quantity = first.quantity,
-                    form = first.form,
-                    rawText = "Gemini AI Scanned Prescription",
-                    isValidPrescription = true,
-                    candidates = geminiCandidates
-                )
+            val geminiResult = GeminiVisionApiClient.analyzePrescriptionImage(context, uri)
+            if (geminiResult != null) {
+                val validated = PrescriptionDocumentValidator.validateAndClassify("", geminiResult)
+                return validated
             }
         } catch (e: Exception) {
             Log.e("OcrTextRecognizer", "Gemini vision recognition error: ${e.localizedMessage}")
         }
 
-        // 2. Secondary / Offline Fallback: Local ML Kit OCR + Medicine Database
+        // 2. Secondary / Offline Fallback: Local ML Kit OCR + PrescriptionDocumentValidator
         return suspendCancellableCoroutine { continuation ->
             try {
                 val bitmap = getOrientedBitmap(context, uri)
@@ -191,9 +183,32 @@ object OcrTextRecognizer {
                     .addOnSuccessListener { visionText ->
                         CoroutineScope(Dispatchers.Default).launch {
                             try {
-                                val parsed = parsePrescriptionText(visionText)
+                                val ocrText = visionText.text
+                                val parsedMeds = parsePrescriptionText(visionText)
+                                val validated = PrescriptionDocumentValidator.validateAndClassify(
+                                    ocrText = ocrText,
+                                    geminiResult = null
+                                )
+                                val resultWithMeds = if (validated.isPrescription) {
+                                    val filteredMeds = PrescriptionDocumentValidator.filterValidMedications(parsedMeds.candidates)
+                                    if (filteredMeds.isNotEmpty()) {
+                                        validated.copy(medications = filteredMeds)
+                                    } else {
+                                        PrescriptionClassificationResult(
+                                            documentType = DocumentType.UNCERTAIN,
+                                            isPrescription = false,
+                                            classificationReason = "No verified prescription entries found in document.",
+                                            medications = emptyList(),
+                                            requiresManualReview = true,
+                                            userDisplayMessage = "We could not verify this image as a prescription. Please upload a clearer image or enter medicine information manually."
+                                        )
+                                    }
+                                } else {
+                                    validated
+                                }
+
                                 if (continuation.isActive) {
-                                    continuation.resume(parsed)
+                                    continuation.resume(resultWithMeds)
                                 }
                             } catch (e: Exception) {
                                 Log.e("OcrTextRecognizer", "Error parsing OCR text: ${e.localizedMessage}")
