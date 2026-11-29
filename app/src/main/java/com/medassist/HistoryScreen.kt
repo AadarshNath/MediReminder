@@ -106,31 +106,53 @@ fun HistoryScreen(
             val isToday = daysAgo == 0
 
             val scheduledForDay = medicines.filter { isMedicineScheduledOnDate(it, cal) }
-            val total = scheduledForDay.size
 
-            val takenMeds = scheduledForDay.filter { it.takenDates.contains(dateStr) }
-            val skippedMeds = scheduledForDay.filter { it.skippedDates.contains(dateStr) }
-            val pendingMeds = scheduledForDay.filter { !it.takenDates.contains(dateStr) && !it.skippedDates.contains(dateStr) }
+            val takenMedNames = mutableListOf<String>()
+            val skippedMedNames = mutableListOf<String>()
+            val pendingMedNames = mutableListOf<String>()
 
-            val taken = takenMeds.size
-            val skipped = skippedMeds.size
-            val pending = (total - taken - skipped).coerceAtLeast(0)
+            var takenCountForDay = 0
+            var skippedCountForDay = 0
+            var pendingCountForDay = 0
 
-            val percent = if (total > 0) ((taken.toFloat() / total.toFloat()) * 100).toInt() else null
+            scheduledForDay.forEach { med ->
+                val count = med.dosesPerDay.coerceAtLeast(1)
+                val times = med.doseTimes.ifEmpty { listOf(med.time24) }
+                for (idx in 0 until count) {
+                    val t = times.getOrElse(idx) { med.time24 }
+                    val slotLabel = if (count > 1) "${med.name} (Dose ${idx + 1} of $count)" else med.name
+                    val isTaken = med.isDoseTaken(cal, idx, t)
+                    val isSkipped = med.isDoseSkipped(cal, idx, t)
+
+                    if (isTaken) {
+                        takenCountForDay++
+                        takenMedNames.add(slotLabel)
+                    } else if (isSkipped) {
+                        skippedCountForDay++
+                        skippedMedNames.add(slotLabel)
+                    } else {
+                        pendingCountForDay++
+                        pendingMedNames.add(slotLabel)
+                    }
+                }
+            }
+
+            val totalDosesForDay = takenCountForDay + skippedCountForDay + pendingCountForDay
+            val percent = if (totalDosesForDay > 0) ((takenCountForDay.toFloat() / totalDosesForDay.toFloat()) * 100).toInt() else null
 
             DayAdherenceSummary(
                 dateString = dateStr,
                 displayLabel = displayLabel,
                 dayInitial = initial,
                 isToday = isToday,
-                totalScheduled = total,
-                takenCount = taken,
-                skippedCount = skipped,
-                pendingCount = pending,
+                totalScheduled = totalDosesForDay,
+                takenCount = takenCountForDay,
+                skippedCount = skippedCountForDay,
+                pendingCount = pendingCountForDay,
                 adherencePercent = percent,
-                takenMedNames = takenMeds.map { "${it.name} ${it.strength}".trim() },
-                skippedMedNames = skippedMeds.map { "${it.name} ${it.strength}".trim() },
-                pendingMedNames = pendingMeds.map { "${it.name} ${it.strength}".trim() }
+                takenMedNames = takenMedNames,
+                skippedMedNames = skippedMedNames,
+                pendingMedNames = pendingMedNames
             )
         }
         dates
