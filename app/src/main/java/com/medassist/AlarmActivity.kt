@@ -2,7 +2,6 @@ package com.medassist
 
 import android.app.KeyguardManager
 import android.app.NotificationManager
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -188,6 +187,10 @@ class AlarmActivity : ComponentActivity() {
             medicines[index] = med.copy(skippedDates = newSkippedDates)
             dataManager.saveMedicines(medicines)
             
+            // Trigger Caregiver Missed-Dose Alert
+            val userProfile = dataManager.loadUserProfile()
+            CaregiverAlertManager.triggerDoseSkippedAlert(this, userProfile, medicines[index])
+
             // Schedule the NEXT alarm (even if skipped today, it should trigger on the next valid cycle)
             AlarmScheduler.scheduleNextAlarm(this, medicines[index])
         }
@@ -310,6 +313,7 @@ class AlarmActivity : ComponentActivity() {
     if (showSnoozeOptions) {
         AlertDialog(
             onDismissRequest = { showSnoozeOptions = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Snooze for...") },
             text = {
                 Column {

@@ -16,12 +16,12 @@ import java.util.Calendar
 import java.util.Locale
 
 enum class MedForm(val label: String, val noun: String) {
-    Pill("Pill", "pill"),
-    Injection("Injection", "shot"),
+    Pill("Tablet/Pill", "pill"),
+    Syrup("Syrup", "dose"),
     Drops("Drops", "drop"),
     Inhaler("Inhaler", "puff"),
+    Injection("Injection", "shot"),
     Powder("Powder", "scoop"),
-    Syrup("Syrup", "dose"),
 }
 
 enum class FrequencyType(val short: String) {
@@ -62,12 +62,61 @@ data class Medicine(
     val refillAt: Int,
     val color: Color,
     val pale: Color,
+    val strength: String = "500 mg",
+    val mealInstruction: String = "With food",
     val takenDates: Set<String> = emptySet(),
     val skippedDates: Set<String> = emptySet(),
+    val dosesPerDay: Int = 1,
+    val doseTimes: List<String> = listOf("08:00"),
 ) {
     fun isTakenOn(dateIso: String): Boolean = takenDates.contains(dateIso)
     fun isTakenOn(cal: Calendar): Boolean = takenDates.contains(getIsoDateForCalendar(cal))
     fun isSkippedOn(cal: Calendar): Boolean = skippedDates.contains(getIsoDateForCalendar(cal))
+
+    fun isDoseTaken(cal: Calendar, slotIndex: Int, time24: String = ""): Boolean {
+        val dateIso = getIsoDateForCalendar(cal)
+        return takenDates.contains("${dateIso}_slot_${slotIndex}") ||
+                (time24.isNotBlank() && takenDates.contains("${dateIso}_${time24}")) ||
+                (dosesPerDay <= 1 && takenDates.contains(dateIso))
+    }
+
+    fun isDoseSkipped(cal: Calendar, slotIndex: Int, time24: String = ""): Boolean {
+        val dateIso = getIsoDateForCalendar(cal)
+        return skippedDates.contains("${dateIso}_slot_${slotIndex}") ||
+                (time24.isNotBlank() && skippedDates.contains("${dateIso}__${time24}")) ||
+                (dosesPerDay <= 1 && skippedDates.contains(dateIso))
+    }
+
+    fun getTakenDoseSlotsCount(cal: Calendar): Int {
+        val times = doseTimes.ifEmpty { listOf(time24) }
+        var count = 0
+        val countTotal = dosesPerDay.coerceAtLeast(1)
+        for (i in 0 until countTotal) {
+            val t = times.getOrElse(i) { time24 }
+            if (isDoseTaken(cal, i, t)) count++
+        }
+        return count
+    }
+
+    fun getDailyTotalQuantity(): Int = (quantity * dosesPerDay).coerceAtLeast(1)
+
+    fun getSupplyDaysRemaining(): Int {
+        val dailyTotal = getDailyTotalQuantity()
+        return (stock / dailyTotal).coerceAtLeast(0)
+    }
+
+    fun getExhaustionDateIso(): String {
+        val days = getSupplyDaysRemaining()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val cal = Calendar.getInstance().apply {
+            try {
+                val parsed = sdf.parse(startDate)
+                if (parsed != null) time = parsed
+            } catch (_: Exception) {}
+            add(Calendar.DAY_OF_YEAR, days)
+        }
+        return sdf.format(cal.time)
+    }
 }
 
 data class DayChip(val day: String, val date: Int)
@@ -137,6 +186,10 @@ fun isMedicineScheduledOnDate(m: Medicine, targetCal: Calendar): Boolean {
 
     val diffMillis = target.timeInMillis - startCal.timeInMillis
     val diffDays = (diffMillis / (1000 * 60 * 60 * 24)).toInt()
+
+    if (m.stock <= 0) return false
+    val supplyDays = m.getSupplyDaysRemaining()
+    if (diffDays >= supplyDays) return false
 
     return when (m.frequency.type) {
         FrequencyType.Everyday -> true

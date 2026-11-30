@@ -1,7 +1,12 @@
 package com.medassist
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -10,17 +15,133 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 
 data class ScannedMedicineCandidate(
     val name: String,
     val instructions: String,
     val form: MedForm,
+    val strength: String = "500 mg",
+    val mealInstruction: String = "After food",
+    val frequency: Frequency = Frequency(type = FrequencyType.Everyday),
+    val suggestedTime24: String = "08:00",
     val quantity: Int = 1,
     val isDatabaseVerified: Boolean = false,
     val genericSalt: String = "",
     val apiSource: String = "Local DB",
 )
+
+data class ParsedSchedule(
+    val frequency: Frequency = Frequency(type = FrequencyType.Everyday),
+    val time24: String = "08:00",
+    val quantity: Int = 1,
+    val instructionLabel: String = "Take as directed",
+)
+
+object PrescriptionNlpProcessor {
+
+    fun extractStrength(text: String): String {
+        val match = Regex("(?i)\\b(\\d+(\\.\\d+)?\\s*(mg|g|mcg|ml|iu|k iu|mEq|%))\\b").find(text)
+        return match?.value?.replace(Regex("\\s+"), " ")?.lowercase()?.replace("mg", " mg")?.replace("ml", " ml")?.trim() ?: "500 mg"
+    }
+
+    fun extractMealInstruction(text: String): String {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("before food") || lower.contains("before meal") || lower.contains("before meals") ||
+            lower.contains("before breakfast") || lower.contains("empty stomach") || lower.contains("a.c.") ||
+            lower.contains(Regex("\\bac\\b")) -> "Before food"
+
+            lower.contains("after food") || lower.contains("after meal") || lower.contains("after meals") ||
+            lower.contains("after breakfast") || lower.contains("after lunch") || lower.contains("after dinner") ||
+            lower.contains("p.c.") || lower.contains(Regex("\\bpc\\b")) -> "After food"
+
+            lower.contains("with food") || lower.contains("with meal") || lower.contains("with meals") -> "With food"
+
+            else -> "After food"
+        }
+    }
+
+    fun extractSchedule(text: String): ParsedSchedule {
+        val lower = text.lowercase()
+
+        return when {
+            // 1-0-1 / BD / Twice Daily
+            lower.contains("1-0-1") || lower.contains("bd") || lower.contains("bid") ||
+            lower.contains("twice a day") || lower.contains("twice daily") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-0-1 (Morning & Evening)"
+                )
+            }
+
+            // 0-0-1 / HS / Bedtime / Night
+            lower.contains("0-0-1") || lower.contains("hs") || lower.contains("bedtime") ||
+            lower.contains("at night") || lower.contains("once at night") || lower.contains("night") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "21:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 0-0-1 (Bedtime)"
+                )
+            }
+
+            // 1-1-1 / TDS / Thrice Daily
+            lower.contains("1-1-1") || lower.contains("tds") || lower.contains("tid") ||
+            lower.contains("thrice a day") || lower.contains("thrice daily") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-1-1 (Morning, Afternoon & Evening)"
+                )
+            }
+
+            // 1-0-0 / OD / Morning / Once daily
+            lower.contains("1-0-0") || lower.contains("od") || lower.contains("once a day") ||
+            lower.contains("once daily") || lower.contains("morning") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 1-0-0 (Morning)"
+                )
+            }
+
+            // 0-1-0 / Afternoon
+            lower.contains("0-1-0") || lower.contains("afternoon") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "14:00",
+                    quantity = 1,
+                    instructionLabel = "Daily: 0-1-0 (Afternoon)"
+                )
+            }
+
+            // Every other day / Alt
+            lower.contains("every other day") || lower.contains("alternate day") || lower.contains("qod") -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.EveryOther),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = "Every other day"
+                )
+            }
+
+            else -> {
+                ParsedSchedule(
+                    frequency = Frequency(type = FrequencyType.Everyday),
+                    time24 = "08:00",
+                    quantity = 1,
+                    instructionLabel = if (text.isNotBlank()) text else "Take as directed"
+                )
+            }
+        }
+    }
+}
 
 data class ParsedMedicineInfo(
     val name: String = "",
@@ -34,41 +155,126 @@ data class ParsedMedicineInfo(
 
 object OcrTextRecognizer {
 
-    suspend fun recognizeTextFromUri(context: Context, uri: Uri): ParsedMedicineInfo? {
-        // Primary: Query Gemini 1.5 Flash Vision AI for near-100% accurate vision scanning
-        val geminiCandidates = GeminiVisionApiClient.analyzePrescriptionImage(context, uri)
-        if (geminiCandidates != null && geminiCandidates.isNotEmpty()) {
-            val first = geminiCandidates.first()
-            return ParsedMedicineInfo(
-                name = first.name,
-                instructions = first.instructions,
-                quantity = first.quantity,
-                form = first.form,
-                rawText = "Gemini AI Scanned Prescription",
-                isValidPrescription = true,
-                candidates = geminiCandidates
-            )
+    suspend fun recognizeTextFromUri(context: Context, uri: Uri): PrescriptionClassificationResult? {
+        // 1. Primary: Query Gemini Vision AI for structured classification and medicine extraction
+        try {
+            val geminiResult = GeminiVisionApiClient.analyzePrescriptionImage(context, uri)
+            if (geminiResult != null) {
+                val validated = PrescriptionDocumentValidator.validateAndClassify("", geminiResult)
+                return validated
+            }
+        } catch (e: Exception) {
+            Log.e("OcrTextRecognizer", "Gemini vision recognition error: ${e.localizedMessage}")
         }
 
-        // Secondary / Offline Fallback: Local ML Kit OCR + Medicine Database
+        // 2. Secondary / Offline Fallback: Local ML Kit OCR + PrescriptionDocumentValidator
         return suspendCancellableCoroutine { continuation ->
             try {
-                val image = InputImage.fromFilePath(context, uri)
+                val bitmap = getOrientedBitmap(context, uri)
+                val image = if (bitmap != null) {
+                    InputImage.fromBitmap(bitmap, 0)
+                } else {
+                    InputImage.fromFilePath(context, uri)
+                }
+
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
                 recognizer.process(image)
                     .addOnSuccessListener { visionText ->
                         CoroutineScope(Dispatchers.Default).launch {
-                            val parsed = parsePrescriptionText(visionText)
-                            continuation.resume(parsed)
+                            try {
+                                val ocrText = visionText.text
+                                val parsedMeds = parsePrescriptionText(visionText)
+                                val validated = PrescriptionDocumentValidator.validateAndClassify(
+                                    ocrText = ocrText,
+                                    geminiResult = null
+                                )
+                                val resultWithMeds = if (validated.isPrescription) {
+                                    val filteredMeds = PrescriptionDocumentValidator.filterValidMedications(parsedMeds.candidates)
+                                    if (filteredMeds.isNotEmpty()) {
+                                        validated.copy(medications = filteredMeds)
+                                    } else {
+                                        PrescriptionClassificationResult(
+                                            documentType = DocumentType.UNCERTAIN,
+                                            isPrescription = false,
+                                            classificationReason = "No verified prescription entries found in document.",
+                                            medications = emptyList(),
+                                            requiresManualReview = true,
+                                            userDisplayMessage = "We could not verify this image as a prescription. Please upload a clearer image or enter medicine information manually."
+                                        )
+                                    }
+                                } else {
+                                    validated
+                                }
+
+                                if (continuation.isActive) {
+                                    continuation.resume(resultWithMeds)
+                                }
+                            } catch (e: Exception) {
+                                Log.e("OcrTextRecognizer", "Error parsing OCR text: ${e.localizedMessage}")
+                                if (continuation.isActive) {
+                                    continuation.resume(null)
+                                }
+                            }
                         }
                     }
-                    .addOnFailureListener {
-                        continuation.resume(null)
+                    .addOnFailureListener { e ->
+                        Log.e("OcrTextRecognizer", "ML Kit OCR process failed: ${e.localizedMessage}")
+                        if (continuation.isActive) {
+                            continuation.resume(null)
+                        }
                     }
-            } catch (_: Exception) {
-                continuation.resume(null)
+            } catch (e: Exception) {
+                Log.e("OcrTextRecognizer", "Local ML Kit initialization error: ${e.localizedMessage}")
+                if (continuation.isActive) {
+                    continuation.resume(null)
+                }
             }
+        }
+    }
+
+    private fun getOrientedBitmap(context: Context, uri: Uri): Bitmap? {
+        return try {
+            val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+            val bytes = inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return null
+
+            val orientation = try {
+                ByteArrayInputStream(bytes).use { bais ->
+                    val exif = ExifInterface(bais)
+                    exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                }
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+
+            val originalBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+
+            val rotationDegrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+
+            val maxDimension = 1280
+            val width = originalBitmap.width
+            val height = originalBitmap.height
+            val scale = (maxDimension.toFloat() / maxOf(width, height)).coerceAtMost(1.0f)
+
+            val matrix = Matrix().apply {
+                if (scale < 1.0f) {
+                    postScale(scale, scale)
+                }
+                if (rotationDegrees != 0) {
+                    postRotate(rotationDegrees.toFloat())
+                }
+            }
+
+            Bitmap.createBitmap(originalBitmap, 0, 0, width, height, matrix, true)
+        } catch (e: Exception) {
+            Log.e("OcrTextRecognizer", "Error loading bitmap: ${e.localizedMessage}")
+            null
         }
     }
 
@@ -289,12 +495,20 @@ object OcrTextRecognizer {
 
                 if (finalName.length >= 2 && !isNameIgnored) {
                     if (candidates.none { it.name.equals(finalName, ignoreCase = true) }) {
+                        val parsedStrength = PrescriptionNlpProcessor.extractStrength(line)
+                        val parsedMealInst = PrescriptionNlpProcessor.extractMealInstruction(line)
+                        val parsedSchedule = PrescriptionNlpProcessor.extractSchedule(matchedInstruction.ifEmpty { line })
+
                         candidates.add(
                             ScannedMedicineCandidate(
                                 name = finalName,
-                                instructions = matchedInstruction.ifEmpty { "Take as directed" },
+                                instructions = parsedSchedule.instructionLabel,
                                 form = finalForm,
-                                quantity = 1,
+                                strength = parsedStrength,
+                                mealInstruction = parsedMealInst,
+                                frequency = parsedSchedule.frequency,
+                                suggestedTime24 = parsedSchedule.time24,
+                                quantity = parsedSchedule.quantity,
                                 isDatabaseVerified = isVerified,
                                 genericSalt = genericSalt,
                                 apiSource = apiSource

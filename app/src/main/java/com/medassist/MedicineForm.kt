@@ -1,14 +1,18 @@
 package com.medassist
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,26 +23,37 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,21 +67,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.delay
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +98,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -122,11 +139,16 @@ fun MedicineFormScreen(
     draft: Medicine,
     isNew: Boolean,
     nextId: Int = 100,
+    autoScanMode: Int = 0,
     onSave: (Medicine) -> Unit,
     onSaveMultiple: ((List<Medicine>) -> Unit)? = null,
     onDelete: (Int) -> Unit,
     onCancel: () -> Unit,
 ) {
+    BackHandler {
+        onCancel()
+    }
+
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -134,27 +156,82 @@ fun MedicineFormScreen(
     var isScanning by remember { mutableStateOf(false) }
 
     var form by remember(draft.id) { mutableStateOf(draft) }
+    var selectedForm by remember(draft.id) { mutableStateOf<MedForm?>(if (isNew && draft.name.isEmpty()) MedForm.Pill else draft.form) }
+    var mealInstructionChoice by remember(draft.id) { mutableStateOf(if (isNew && draft.name.isEmpty()) "" else draft.mealInstruction) }
     var quantityStr by remember(draft.id) { mutableStateOf(draft.quantity.toString()) }
     var stockStr by remember(draft.id) { mutableStateOf(if (isNew && draft.name.isEmpty()) "" else draft.stock.toString()) }
     var refillAtStr by remember(draft.id) { mutableStateOf(draft.refillAt.toString()) }
+    var dosesPerDay by remember(draft.id) { mutableIntStateOf(draft.dosesPerDay.coerceIn(1, 4)) }
+    var doseTimesState by remember(draft.id) {
+        mutableStateOf(
+            if (draft.doseTimes.isNotEmpty()) draft.doseTimes
+            else listOf(draft.time24)
+        )
+    }
+    var editingDoseIndex by remember { mutableIntStateOf(0) }
+
+    fun updateDosesPerDay(newCount: Int) {
+        dosesPerDay = newCount
+        val presets = when (newCount) {
+            1 -> listOf("08:00")
+            2 -> listOf("08:00", "20:00")
+            3 -> listOf("08:00", "14:00", "20:00")
+            4 -> listOf("08:00", "12:00", "16:00", "20:00")
+            else -> listOf("08:00")
+        }
+        val currentList = doseTimesState.toMutableList()
+        if (currentList.size < newCount) {
+            for (i in currentList.size until newCount) {
+                currentList.add(presets.getOrElse(i) { "12:00" })
+            }
+        } else if (currentList.size > newCount) {
+            while (currentList.size > newCount) {
+                currentList.removeAt(currentList.lastIndex)
+            }
+        }
+        doseTimesState = currentList
+    }
     var nameError by remember { mutableStateOf(false) }
     var stockError by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showScanOptionDialog by remember { mutableStateOf(false) }
+
+    val currentDoseTimeStr = remember(editingDoseIndex, doseTimesState, showTimePicker) {
+        doseTimesState.getOrElse(editingDoseIndex) { draft.time24 }
+    }
+    val initialTimeParts = remember(currentDoseTimeStr) { currentDoseTimeStr.split(":") }
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialTimeParts.getOrNull(0)?.toIntOrNull() ?: 8,
+        initialMinute = initialTimeParts.getOrNull(1)?.toIntOrNull() ?: 0,
+        is24Hour = false,
+    )
+
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = dateToMillis(draft.startDate)
+    )
+
+
     var showScanWarningDialog by remember { mutableStateOf(false) }
     var showCandidateSelectionDialog by remember { mutableStateOf(false) }
     var scannedCandidates by remember { mutableStateOf<List<ScannedMedicineCandidate>>(emptyList()) }
     var selectedCandidateIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var tempPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var tempPhotoUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    val tempPhotoUri = tempPhotoUriStr?.let { Uri.parse(it) }
 
     fun selectCandidate(candidate: ScannedMedicineCandidate) {
         form = form.copy(
             name = candidate.name.ifEmpty { form.name },
             form = candidate.form,
+            strength = candidate.strength.ifBlank { form.strength },
+            mealInstruction = candidate.mealInstruction,
+            frequency = candidate.frequency,
+            time24 = candidate.suggestedTime24,
             reason = candidate.instructions.ifEmpty { form.reason },
             quantity = candidate.quantity,
         )
+        selectedForm = candidate.form
+        mealInstructionChoice = candidate.mealInstruction
         quantityStr = candidate.quantity.toString()
         nameError = false
         showCandidateSelectionDialog = false
@@ -172,6 +249,10 @@ fun MedicineFormScreen(
                     id = nextId + index,
                     name = candidate.name,
                     form = candidate.form,
+                    strength = candidate.strength,
+                    mealInstruction = candidate.mealInstruction,
+                    frequency = candidate.frequency,
+                    time24 = candidate.suggestedTime24,
                     reason = candidate.instructions,
                     quantity = candidate.quantity,
                     stock = 30,
@@ -187,31 +268,32 @@ fun MedicineFormScreen(
         }
     }
 
+    var scanErrorMessage by remember { mutableStateOf("No prescribed medicines were detected. Please scan a doctor's prescription.") }
+
     fun processOcrUri(uri: Uri) {
         isScanning = true
         scope.launch {
-            val parsedInfo = OcrTextRecognizer.recognizeTextFromUri(context, uri)
-            isScanning = false
-            if (parsedInfo != null && parsedInfo.isValidPrescription) {
-                if (parsedInfo.candidates.size > 1) {
-                    scannedCandidates = parsedInfo.candidates
-                    selectedCandidateIndices = parsedInfo.candidates.indices.toSet()
-                    showCandidateSelectionDialog = true
-                } else if (parsedInfo.candidates.size == 1) {
-                    selectCandidate(parsedInfo.candidates.first())
-                } else if (parsedInfo.name.isNotEmpty()) {
-                    form = form.copy(
-                        name = parsedInfo.name,
-                        form = parsedInfo.form,
-                        reason = parsedInfo.instructions.ifEmpty { form.reason },
-                        quantity = parsedInfo.quantity,
-                    )
-                    quantityStr = parsedInfo.quantity.toString()
-                    nameError = false
+            try {
+                val classificationResult = OcrTextRecognizer.recognizeTextFromUri(context, uri)
+                isScanning = false
+
+                if (classificationResult != null && classificationResult.isPrescription && classificationResult.medications.isNotEmpty()) {
+                    if (classificationResult.medications.size > 1) {
+                        scannedCandidates = classificationResult.medications
+                        selectedCandidateIndices = classificationResult.medications.indices.toSet()
+                        showCandidateSelectionDialog = true
+                    } else if (classificationResult.medications.size == 1) {
+                        selectCandidate(classificationResult.medications.first())
+                    }
                 } else {
+                    scanErrorMessage = classificationResult?.userDisplayMessage?.ifEmpty {
+                        "This image does not appear to be a medical prescription. Please upload a valid doctor's prescription."
+                    } ?: "No prescribed medicines were detected. Please scan a doctor's prescription."
                     showScanWarningDialog = true
                 }
-            } else {
+            } catch (e: Exception) {
+                isScanning = false
+                scanErrorMessage = "We could not verify this image as a prescription. Please upload a clearer image or enter medicine information manually."
                 showScanWarningDialog = true
             }
         }
@@ -228,8 +310,21 @@ fun MedicineFormScreen(
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && tempPhotoUri != null) {
-            processOcrUri(tempPhotoUri!!)
+        val currentUri = tempPhotoUri
+        if (success && currentUri != null) {
+            processOcrUri(currentUri)
+        }
+    }
+
+    fun launchPhotoPicker() {
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No gallery app found on this device", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Could not open gallery: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -244,8 +339,10 @@ fun MedicineFormScreen(
                 "${context.packageName}.fileprovider",
                 tempFile
             )
-            tempPhotoUri = uri
+            tempPhotoUriStr = uri.toString()
             takePictureLauncher.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No camera application found on this device", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Could not open camera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
@@ -262,10 +359,29 @@ fun MedicineFormScreen(
     }
 
     fun onTakeCameraPhoto() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchCamera()
-        } else {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        try {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchCamera()
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No camera application found on this device", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Could not request camera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(autoScanMode) {
+        if (autoScanMode == 1) {
+            delay(150)
+            onTakeCameraPhoto()
+        } else if (autoScanMode == 2) {
+            delay(150)
+            launchPhotoPicker()
+        } else if (autoScanMode == 3) {
+            delay(150)
+            showScanOptionDialog = true
         }
     }
 
@@ -284,289 +400,563 @@ fun MedicineFormScreen(
             val q = quantityStr.toIntOrNull()?.coerceAtLeast(1) ?: 1
             val s = stockStr.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val r = refillAtStr.toIntOrNull()?.coerceAtLeast(0) ?: 2
-            onSave(form.copy(name = form.name.trim(), quantity = q, stock = s, refillAt = r))
+            onSave(
+                form.copy(
+                    name = form.name.trim(),
+                    form = selectedForm ?: MedForm.Pill,
+                    mealInstruction = mealInstructionChoice,
+                    quantity = q,
+                    stock = s,
+                    refillAt = r,
+                    dosesPerDay = dosesPerDay,
+                    doseTimes = doseTimesState,
+                    time24 = doseTimesState.firstOrNull() ?: "08:00"
+                )
+            )
         }
     }
 
-    Dialog(
-        onDismissRequest = onCancel,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = cs.surface) {
-            Scaffold(
-                containerColor = cs.surface,
-                topBar = {
-                    TopAppBar(
-                        title = { Text(if (isNew) "Add medicine" else "Edit medicine") },
-                        navigationIcon = {
-                            IconButton(onClick = onCancel) {
-                                Icon(Icons.Filled.Close, contentDescription = "Cancel")
+    Surface(modifier = Modifier.fillMaxSize(), color = cs.surface) {
+        Scaffold(
+            containerColor = cs.surface,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            if (isNew) "Add New Medicine" else "Edit Prescription",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onCancel) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancel")
+                        }
+                    },
+                    actions = {
+                        if (!isNew) {
+                            IconButton(onClick = { onDelete(form.id) }) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete medicine",
+                                    tint = cs.error,
+                                )
                             }
-                        },
-                        actions = {
-                            if (!isNew) {
-                                IconButton(onClick = { onDelete(form.id) }) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Delete medicine",
-                                        tint = cs.error,
-                                    )
-                                }
-                            }
-                        },
-                    )
-                },
-            ) { inner ->
-                Column(
+                        }
+                    },
+                )
+            },
+        ) { inner ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // AI OCR Scan Action Hero Card
+                Card(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(inner)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                        .fillMaxWidth()
+                        .clickable { showScanOptionDialog = true },
+                    colors = CardDefaults.cardColors(containerColor = cs.primaryContainer.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
-                    OutlinedCard(
-                        onClick = { showScanOptionDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Outlined.DocumentScanner,
                                     contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(28.dp),
+                                    tint = cs.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                Column {
-                                    Text(
-                                        "Scan Prescription / Label",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = cs.onSurface,
-                                    )
-                                    Text(
-                                        "Auto-fill details using ML Kit OCR",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                    )
-                                }
                             }
-                            if (isScanning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                    color = cs.primary
+                            Column {
+                                Text(
+                                    "Scan Prescription Label",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSurface,
                                 )
-                            } else {
-                                TextButton(
-                                    onClick = { showScanOptionDialog = true }
-                                ) {
-                                    Text("Scan")
+                                Text(
+                                    "Auto-fill details using camera/OCR",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = cs.primary
+                            )
+                        } else {
+                            Surface(
+                                color = cs.primary,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    "Scan",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Section 1: Basic Information Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "Basic Details",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.primary
+                        )
+
+                        OutlinedTextField(
+                            value = form.name,
+                            onValueChange = {
+                                form = form.copy(name = it)
+                                if (it.isNotBlank()) nameError = false
+                            },
+                            label = { Text("Medicine Name *") },
+                            placeholder = { Text("e.g. Dolo 650mg") },
+                            isError = nameError,
+                            supportingText = { if (nameError) Text("Name is required") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        // 3-Column Card Grid for Form Factors
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Form Factor", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            val formEntries = MedForm.entries
+                            val rows = formEntries.chunked(3)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rows.forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowItems.forEach { mf ->
+                                            val isSelected = selectedForm == mf
+                                            val icon = getMedFormIcon(mf)
+
+                                            Surface(
+                                                onClick = {
+                                                    selectedForm = if (isSelected) null else mf
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSelected) cs.primaryContainer else cs.surfaceContainerHigh,
+                                                contentColor = if (isSelected) cs.onPrimaryContainer else cs.onSurface,
+                                                border = if (isSelected) BorderStroke(1.5.dp, cs.primary) else null
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = mf.label,
+                                                        tint = if (isSelected) cs.primary else cs.onSurfaceVariant,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Text(
+                                                        text = mf.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
 
-                    OutlinedTextField(
-                        value = form.name,
-                        onValueChange = {
-                            form = form.copy(name = it)
-                            if (it.isNotBlank()) nameError = false
-                        },
-                        label = { Text("Medicine name *") },
-                        isError = nameError,
-                        supportingText = { if (nameError) Text("Name is required") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    SectionLabel("Form")
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Section 2: Dosing & Schedule Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        MedForm.entries.forEach { mf ->
-                            FilterChip(
-                                selected = form.form == mf,
-                                onClick = { form = form.copy(form = mf) },
-                                label = { Text(mf.label) },
+                        Text(
+                            "Dosing & Schedule",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.primary
+                        )
+
+                        OutlinedTextField(
+                            value = form.reason,
+                            onValueChange = { form = form.copy(reason = it) },
+                            label = { Text("Dosage Notes") },
+                            placeholder = { Text("e.g. 1 tablet twice daily") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Meal Timing", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val mealOptions = listOf("Before food", "After food", "With food")
+                                mealOptions.forEach { option ->
+                                    val isSelected = mealInstructionChoice.equals(option, ignoreCase = true)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            mealInstructionChoice = if (isSelected) "" else option
+                                        },
+                                        label = { Text(option, fontWeight = FontWeight.Medium) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Frequency", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FrequencyType.entries.forEach { t ->
+                                    FilterChip(
+                                        selected = form.frequency.type == t,
+                                        onClick = {
+                                            form = form.copy(frequency = form.frequency.copy(type = t))
+                                        },
+                                        label = { Text(t.short, fontWeight = FontWeight.Medium) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Doses Per Day", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    1 to "1x Daily (Once)",
+                                    2 to "2x Daily (Twice)",
+                                    3 to "3x Daily (Thrice)",
+                                    4 to "4x Daily (4 Times)"
+                                ).forEach { (count, label) ->
+                                    FilterChip(
+                                        selected = dosesPerDay == count,
+                                        onClick = { updateDosesPerDay(count) },
+                                        label = { Text(label, fontWeight = FontWeight.Medium) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Dose Timings", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                            val doseRows = (0 until dosesPerDay).chunked(2)
+                            doseRows.forEach { rowIndices ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowIndices.forEach { idx ->
+                                        val timeVal = doseTimesState.getOrElse(idx) { "08:00" }
+                                        PickerField(
+                                            label = "Dose ${idx + 1} Time",
+                                            value = formatTime12(timeVal),
+                                            icon = { Icon(Icons.Outlined.Schedule, contentDescription = null, tint = cs.primary) },
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                editingDoseIndex = idx
+                                                showTimePicker = true
+                                            }
+                                        )
+                                    }
+                                    repeat(2 - rowIndices.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PickerField(
+                                label = "Start Date",
+                                value = prettyDate(form.startDate),
+                                icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = cs.primary) },
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showDatePicker = true },
                             )
                         }
                     }
+                }
 
-                    OutlinedTextField(
-                        value = form.reason,
-                        onValueChange = { form = form.copy(reason = it) },
-                        label = { Text("Instructions") },
-                        placeholder = { Text("After breakfast") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                // Section 3: Inventory & Stock Tracking Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "Inventory & Refill Alerts",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.primary
+                        )
 
-                    SectionLabel("Frequency")
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        val types = FrequencyType.entries
-                        types.forEachIndexed { index, t ->
-                            SegmentedButton(
-                                selected = form.frequency.type == t,
-                                onClick = {
-                                    form = form.copy(frequency = form.frequency.copy(type = t))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = quantityStr,
+                                onValueChange = { quantityStr = it },
+                                label = { Text("Qty/Dose") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            OutlinedTextField(
+                                value = stockStr,
+                                onValueChange = {
+                                    stockStr = it
+                                    if (it.isNotBlank()) stockError = false
                                 },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = types.size),
+                                label = { Text("Pills Left *") },
+                                isError = stockError,
+                                supportingText = { if (stockError) Text("Required") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            OutlinedTextField(
+                                value = refillAtStr,
+                                onValueChange = { refillAtStr = it },
+                                label = { Text("Alert Level") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        val q = quantityStr.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        val s = stockStr.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                        val dailyTotal = q * dosesPerDay
+                        val supplyDays = if (dailyTotal > 0) s / dailyTotal else 0
+
+                        val exhaustionDatePretty = remember(form.startDate, supplyDays) {
+                            val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                            val sdfPretty = SimpleDateFormat("MMM d, yyyy", Locale.US)
+                            val cal = Calendar.getInstance().apply {
+                                try {
+                                    val parsed = sdfIso.parse(form.startDate)
+                                    if (parsed != null) time = parsed
+                                } catch (_: Exception) {}
+                                add(Calendar.DAY_OF_YEAR, supplyDays)
+                            }
+                            sdfPretty.format(cal.time)
+                        }
+
+                        Surface(
+                            color = cs.primaryContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(t.short)
+                                Icon(
+                                    Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Schedule Duration: $supplyDays days of supply remaining",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = if (supplyDays > 0) {
+                                            "Medication schedule automatically ends on $exhaustionDatePretty when stock runs out."
+                                        } else {
+                                            "Please enter remaining stock to calculate schedule duration."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onPrimaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+
+                        val isLowStock = s <= (refillAtStr.toIntOrNull() ?: form.refillAt)
+                        Surface(
+                            color = if (isLowStock) cs.errorContainer.copy(alpha = 0.6f) else cs.surfaceContainerHigh,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Warning,
+                                    contentDescription = null,
+                                    tint = if (isLowStock) cs.error else cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (isLowStock) {
+                                        "Low Stock Warning — Refill needed soon!"
+                                    } else {
+                                        "Refill notification triggers when remaining count drops to ${refillAtStr.ifEmpty { "0" }}."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isLowStock) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isLowStock) cs.onErrorContainer else cs.onSurfaceVariant,
+                                )
                             }
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        PickerField(
-                            label = "Start date",
-                            value = prettyDate(form.startDate),
-                            icon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = cs.primary) },
-                            modifier = Modifier.weight(1f),
-                            onClick = { showDatePicker = true },
-                        )
-                        PickerField(
-                            label = "Time",
-                            value = formatTime12(form.time24),
-                            icon = { Icon(Icons.Outlined.Schedule, contentDescription = null, tint = cs.primary) },
-                            modifier = Modifier.weight(1f),
-                            onClick = { showTimePicker = true },
-                        )
-                    }
-
-                    SectionLabel("Inventory")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = quantityStr,
-                            onValueChange = { quantityStr = it },
-                            label = { Text("Quantity per dose") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-
-                        OutlinedTextField(
-                            value = stockStr,
-                            onValueChange = {
-                                stockStr = it
-                                if (it.isNotBlank()) stockError = false
-                            },
-                            label = { Text("Amount left *") },
-                            isError = stockError,
-                            supportingText = { if (stockError) Text("Required") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-
-                        OutlinedTextField(
-                            value = refillAtStr,
-                            onValueChange = { refillAtStr = it },
-                            label = { Text("Refill at") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    Text(
-                        if (form.stock <= form.refillAt) {
-                            "Low stock — time to refill soon."
-                        } else {
-                            "You'll get a refill reminder when ${form.refillAt} left."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (form.stock <= form.refillAt) cs.error else cs.onSurfaceVariant,
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { submitSave() },
-                        shape = MaterialTheme.shapes.large,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.primary,
-                            contentColor = cs.onPrimary,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                    ) {
-                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (isNew) "Save Medicine" else "Save Changes",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(Modifier.height(32.dp))
                 }
+
+                // Sticky Action Button
+                Button(
+                    onClick = { submitSave() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isNew) "Save Medicine" else "Save Changes",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.height(32.dp))
             }
         }
     }
 
     if (showTimePicker) {
-        val parts = form.time24.split(":")
-        val timeState = rememberTimePickerState(
-            initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 8,
-            initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0,
-            is24Hour = false,
-        )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             confirmButton = {
                 TextButton(onClick = {
-                    form = form.copy(time24 = "%02d:%02d".format(timeState.hour, timeState.minute))
+                    val selectedTime24 = "%02d:%02d".format(timePickerState.hour, timePickerState.minute)
+                    val currentList = doseTimesState.toMutableList()
+                    if (editingDoseIndex in currentList.indices) {
+                        currentList[editingDoseIndex] = selectedTime24
+                    } else {
+                        currentList.add(selectedTime24)
+                    }
+                    doseTimesState = currentList
+                    form = form.copy(time24 = doseTimesState.firstOrNull() ?: selectedTime24)
                     showTimePicker = false
                 }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TimePicker(state = timeState)
+                    TimePicker(state = timePickerState)
                 }
             },
         )
     }
 
     if (showDatePicker) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = dateToMillis(form.startDate))
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    dateState.selectedDateMillis?.let { form = form.copy(startDate = millisToIso(it)) }
+                    datePickerState.selectedDateMillis?.let { form = form.copy(startDate = millisToIso(it)) }
                     showDatePicker = false
                 }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
         ) {
-            DatePicker(state = dateState)
+            DatePicker(state = datePickerState)
         }
     }
 
     if (showScanOptionDialog) {
         AlertDialog(
             onDismissRequest = { showScanOptionDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
                     "Scan Prescription / Label",
@@ -623,9 +1013,7 @@ fun MedicineFormScreen(
                     OutlinedCard(
                         onClick = {
                             showScanOptionDialog = false
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            launchPhotoPicker()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -668,6 +1056,7 @@ fun MedicineFormScreen(
     if (showScanWarningDialog) {
         AlertDialog(
             onDismissRequest = { showScanWarningDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             icon = {
                 Icon(
                     Icons.Outlined.Warning,
@@ -678,27 +1067,35 @@ fun MedicineFormScreen(
             },
             title = {
                 Text(
-                    "Scan Not Completed",
+                    "Prescription Scan Notice",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    "The scanned document does not appear to be a valid doctor's prescription or medicine label. Please scan the correct prescription.",
+                    scanErrorMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = { showScanWarningDialog = false },
+                    onClick = {
+                        showScanWarningDialog = false
+                        showScanOptionDialog = true
+                    },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Text("OK")
+                    Text("Try Again")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScanWarningDialog = false }) {
+                    Text("Enter Manually")
                 }
             }
         )
@@ -707,6 +1104,7 @@ fun MedicineFormScreen(
     if (showCandidateSelectionDialog) {
         AlertDialog(
             onDismissRequest = { showCandidateSelectionDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Column {
                     Text(
@@ -723,124 +1121,126 @@ fun MedicineFormScreen(
                 }
             },
             text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                Box(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        TextButton(
-                            onClick = {
-                                selectedCandidateIndices = if (selectedCandidateIndices.size == scannedCandidates.size) {
-                                    emptySet()
-                                } else {
-                                    scannedCandidates.indices.toSet()
-                                }
-                            }
-                        ) {
-                            Text(if (selectedCandidateIndices.size == scannedCandidates.size) "Deselect All" else "Select All")
-                        }
-                    }
-
-                    scannedCandidates.forEachIndexed { index, candidate ->
-                        val isChecked = index in selectedCandidateIndices
-                        OutlinedCard(
-                            onClick = {
-                                selectedCandidateIndices = if (isChecked) {
-                                    selectedCandidateIndices - index
-                                } else {
-                                    selectedCandidateIndices + index
-                                }
-                            },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            border = if (isChecked) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else CardDefaults.outlinedCardBorder()
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedCandidateIndices = if (checked) {
-                                            selectedCandidateIndices + index
-                                        } else {
-                                            selectedCandidateIndices - index
-                                        }
+                            TextButton(
+                                onClick = {
+                                    selectedCandidateIndices = if (selectedCandidateIndices.size == scannedCandidates.size) {
+                                        emptySet()
+                                    } else {
+                                        scannedCandidates.indices.toSet()
                                     }
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .background(
-                                            if (candidate.isDatabaseVerified) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = MaterialTheme.shapes.medium
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        candidate.form.label.take(1),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (candidate.isDatabaseVerified) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(if (selectedCandidateIndices.size == scannedCandidates.size) "Deselect All" else "Select All")
+                            }
+                        }
+
+                        scannedCandidates.forEachIndexed { index, candidate ->
+                            val isChecked = index in selectedCandidateIndices
+                            OutlinedCard(
+                                onClick = {
+                                    selectedCandidateIndices = if (isChecked) {
+                                        selectedCandidateIndices - index
+                                    } else {
+                                        selectedCandidateIndices + index
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                border = if (isChecked) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else CardDefaults.outlinedCardBorder()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedCandidateIndices = if (checked) {
+                                                selectedCandidateIndices + index
+                                            } else {
+                                                selectedCandidateIndices - index
+                                            }
+                                        }
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(
+                                                if (candidate.isDatabaseVerified) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = MaterialTheme.shapes.medium
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            candidate.name,
+                                            candidate.form.label.take(1),
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (candidate.isDatabaseVerified) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        if (candidate.isDatabaseVerified) {
-                                            Text(
-                                                "✓ Verified (${candidate.apiSource})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
                                     }
-                                    Text(
-                                        if (candidate.genericSalt.isNotEmpty()) "${candidate.genericSalt} • ${candidate.instructions}" else "${candidate.form.label} • ${candidate.instructions}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { selectCandidate(candidate) }
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Edit,
-                                        contentDescription = "Edit medicine details",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                candidate.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (candidate.isDatabaseVerified) {
+                                                Text(
+                                                    "✓ Verified (${candidate.apiSource})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            "${candidate.form.label} · ${candidate.strength} · ${candidate.mealInstruction} · ${candidate.instructions}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { selectCandidate(candidate) }
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Edit,
+                                            contentDescription = "Edit medicine details",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        onClick = {
-                            val searchQuery = scannedCandidates.firstOrNull()?.name ?: "prescription medicine"
-                            uriHandler.openUri("https://www.google.com/search?q=" + Uri.encode(searchQuery))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Search Online for Medicine Info")
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            onClick = {
+                                val searchQuery = scannedCandidates.firstOrNull()?.name ?: "prescription medicine"
+                                uriHandler.openUri("https://www.google.com/search?q=" + Uri.encode(searchQuery))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Search Online for Medicine Info")
+                        }
                     }
                 }
             },
@@ -861,17 +1261,15 @@ fun MedicineFormScreen(
     }
 }
 
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = FontWeight.Medium,
-    )
+private fun getMedFormIcon(form: MedForm): ImageVector = when (form) {
+    MedForm.Pill -> Icons.Outlined.Medication
+    MedForm.Syrup -> Icons.Outlined.WaterDrop
+    MedForm.Drops -> Icons.Outlined.Opacity
+    MedForm.Inhaler -> Icons.Outlined.Air
+    MedForm.Injection -> Icons.Outlined.Vaccines
+    MedForm.Powder -> Icons.Outlined.Science
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PickerField(
     label: String,
@@ -881,13 +1279,13 @@ private fun PickerField(
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         OutlinedCard(onClick = onClick, shape = MaterialTheme.shapes.medium) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
